@@ -156,10 +156,14 @@ func TestInsights_AnomaliesCmd_HumanTipNamesTopCorrelatedQuery(t *testing.T) {
 
 	svc := &mock.QueryInsightsService{
 		ListAnomaliesFn: func(ctx context.Context, req *ps.ListAnomaliesRequest, opts ...ps.ListOption) ([]*ps.Anomaly, error) {
-			return []*ps.Anomaly{
-				{ID: "a1", Correlations: []ps.Correlation{{R: 0.5, Fingerprint: "weak", Keyspace: "mydb"}}},
-				{ID: "a2", Correlations: []ps.Correlation{{R: 0.9, Fingerprint: "strong", Keyspace: "mydb"}}},
-			}, nil
+			return []*ps.Anomaly{{ID: "a1"}, {ID: "a2"}}, nil
+		},
+		GetAnomalyFn: func(ctx context.Context, req *ps.GetAnomalyRequest) (*ps.Anomaly, error) {
+			c.Assert(req.AnomalyID, qt.Equals, "a1")
+			return &ps.Anomaly{ID: "a1", Correlations: []ps.Correlation{
+				{R: 0.5, Fingerprint: "weak", Keyspace: "mydb"},
+				{R: 0.9, Fingerprint: "strong", Keyspace: "mydb"},
+			}}, nil
 		},
 	}
 

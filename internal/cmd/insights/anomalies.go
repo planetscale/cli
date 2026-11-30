@@ -76,11 +76,20 @@ func AnomaliesCmd(ch *cmdutil.Helper) *cobra.Command {
 				return err
 			}
 
-			var correlations []ps.Correlation
-			for _, a := range anomalies {
-				correlations = append(correlations, a.Correlations...)
+			if ch.Printer.Format() != printer.Human {
+				return nil
 			}
-			if top, ok := topCorrelation(correlations); ok {
+			// The list omits correlations, so read them from the first anomaly.
+			anomaly, err := client.QueryInsights.GetAnomaly(ctx, &ps.GetAnomalyRequest{
+				Organization: ch.Config.Organization,
+				Database:     database,
+				Branch:       branch,
+				AnomalyID:    anomalies[0].ID,
+			})
+			if err != nil {
+				return nil
+			}
+			if top, ok := topCorrelation(anomaly.Correlations); ok {
 				printAgentTip(ctx, ch, client, database, branch,
 					fmt.Sprintf("--fingerprint %s --keyspace %s", top.Fingerprint, top.Keyspace))
 			}
