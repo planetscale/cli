@@ -90,7 +90,14 @@ along with the queries whose activity correlates with it.`,
 					Query:       truncate(c.NormalizedSQL, 60),
 				})
 			}
-			return ch.Printer.PrintResource(rows)
+			if err := ch.Printer.PrintResource(rows); err != nil {
+				return err
+			}
+
+			top, _ := topCorrelation(anomaly.Correlations)
+			printAgentTip(ctx, ch, client, database, branch,
+				queryRunFlags(top.Fingerprint, top.Keyspace))
+			return nil
 		},
 	}
 

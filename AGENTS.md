@@ -384,8 +384,8 @@ pscale insights recommendations show <database> <number> --org <org> --format js
 pscale insights recommendations dismiss <database> <number> --org <org> --format json --force  # dismiss a recommendation
 pscale insights agent runs <database> <branch> --org <org> --format json                  # Insights Agent runs, newest first
 pscale insights agent runs show <database> <branch> <number> --org <org> --format json    # one run with its stages and pull request
-pscale insights agent runs create <database> <branch> --org <org> --format json --fingerprint <fingerprint> --keyspace <keyspace>  # review up to 5 slow queries
-pscale insights agent runs create <database> <branch> --org <org> --format json --schema-recommendation <number>  # implement up to 5 recommendations
+pscale insights agent runs create <database> <branch> --org <org> --format json --force --fingerprint <fingerprint> --keyspace <keyspace>  # review up to 5 slow queries
+pscale insights agent runs create <database> <branch> --org <org> --format json --force --schema-recommendation <number>  # implement up to 5 recommendations
 pscale insights agent runs cancel <database> <branch> <number> --org <org> --format json --force
 pscale insights agent runs feedback <database> <branch> <number> --org <org> --format json --rating not_useful --reason too_risky --note "..."  # rate a completed run; --reason and --note optional
 pscale insights agent schedules <database> <branch> --org <org> --format json
@@ -396,6 +396,8 @@ pscale branch query-patterns delete <database> <branch> <report-id> --org <org> 
 ```
 
 `queries show` takes an individual execution/sample `id`; `queries samples` and `queries summary` take a query `fingerprint`. These identifiers are not interchangeable. `queries summary` requires the keyspace from the queries list and accepts `--period`, or a paired `--from`/`--to` ISO 8601 range.
+
+To fix a slow query or schema recommendation, offer `pscale insights agent runs create` with its `--fingerprint` and `--keyspace`, or `--schema-recommendation <number>`. Runs may open a pull request, so ask the user first, then pass `--force`.
 
 `branch query-patterns download` generates a new report, waits, and writes CSV. Use list/show/delete for reports that already exist.
 
