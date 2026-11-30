@@ -141,6 +141,7 @@ type Organization struct {
 	CreatedAt                    time.Time           `json:"created_at"`
 	UpdatedAt                    time.Time           `json:"updated_at"`
 	RemainingFreeDatabases       int                 `json:"free_databases_remaining"`
+	AllowInsightsAgent           bool                `json:"allow_insights_agent"`
 }
 
 type organizationsResponse struct {

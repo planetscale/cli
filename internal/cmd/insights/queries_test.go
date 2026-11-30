@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"net/url"
+	"strings"
 	"testing"
 	"time"
 
@@ -234,6 +235,18 @@ func TestInsights_RecommendationDismissCmd_RequiresForceInJSON(t *testing.T) {
 	c.Assert(svc.DismissFnInvoked, qt.IsFalse)
 }
 
+func TestInsights_AgentRunCreateCmd_RequiresForceInJSON(t *testing.T) {
+	c := qt.New(t)
+
+	ch := testHelper(&bytes.Buffer{}, printer.JSON, &ps.Client{})
+
+	cmd := AgentRunCreateCmd(ch)
+	cmd.SetArgs([]string{"mydb", "main", "--schema-recommendation", "3"})
+	err := cmd.Execute()
+
+	c.Assert(err, qt.ErrorMatches, `cannot start a billed Insights Agent run .*run with --force.*`)
+}
+
 func TestInsights_QuerySamplesCmd(t *testing.T) {
 	c := qt.New(t)
 
@@ -418,27 +431,42 @@ func TestInsights_QuerySummaryCmd(t *testing.T) {
 
 func TestInsights_QuerySummaryCmd_Human(t *testing.T) {
 	c := qt.New(t)
-	svc := &mock.QueryInsightsService{
-		GetQuerySummaryFn: func(ctx context.Context, req *ps.GetQuerySummaryRequest, opts ...ps.ListOption) (*ps.QuerySummary, error) {
-			return &ps.QuerySummary{
-				Fingerprint:   "b129e8fa",
-				Keyspace:      "mydb",
-				StatementType: "SELECT",
-				QueryCount:    20,
-				NormalizedSQL: "select 1",
-			}, nil
+	tip := "Tip: to have Insights Agent fix this and open a pull request (a billed run), run: " +
+		"pscale insights agent runs create mydb main --org planetscale --fingerprint b129e8fa --keyspace mydb"
+
+	for _, allowAgent := range []bool{true, false} {
+		svc := &mock.QueryInsightsService{
+			GetQuerySummaryFn: func(ctx context.Context, req *ps.GetQuerySummaryRequest, opts ...ps.ListOption) (*ps.QuerySummary, error) {
+				return &ps.QuerySummary{
+					Fingerprint:   "b129e8fa",
+					Keyspace:      "mydb",
+					StatementType: "SELECT",
+					QueryCount:    20,
+					NormalizedSQL: "select 1",
+				}, nil
+			},
+		}
+
+		var buf bytes.Buffer
+		ch := testHelper(&buf, printer.Human, &ps.Client{QueryInsights: svc, Organizations: orgService(allowAgent)})
+		ch.Printer.SetHumanOutput(&buf)
+
+		cmd := QuerySummaryCmd(ch)
+		cmd.SetArgs([]string{"mydb", "main", "b129e8fa", "--keyspace", "mydb"})
+		c.Assert(cmd.Execute(), qt.IsNil)
+		c.Assert(buf.String(), qt.Contains, "b129e8fa")
+		c.Assert(buf.String(), qt.Contains, "20")
+		c.Assert(buf.String(), qt.Contains, "select 1")
+		c.Assert(strings.Contains(buf.String(), tip), qt.Equals, allowAgent)
+	}
+}
+
+func orgService(allowAgent bool) *mock.OrganizationsService {
+	return &mock.OrganizationsService{
+		GetFn: func(ctx context.Context, req *ps.GetOrganizationRequest) (*ps.Organization, error) {
+			return &ps.Organization{Name: req.Organization, AllowInsightsAgent: allowAgent}, nil
 		},
 	}
-
-	var buf bytes.Buffer
-	ch := testHelper(&buf, printer.Human, &ps.Client{QueryInsights: svc})
-
-	cmd := QuerySummaryCmd(ch)
-	cmd.SetArgs([]string{"mydb", "main", "b129e8fa", "--keyspace", "mydb"})
-	c.Assert(cmd.Execute(), qt.IsNil)
-	c.Assert(buf.String(), qt.Contains, "b129e8fa")
-	c.Assert(buf.String(), qt.Contains, "20")
-	c.Assert(buf.String(), qt.Contains, "select 1")
 }
 
 func TestInsights_QuerySummaryCmd_NotFoundNamesFingerprint(t *testing.T) {

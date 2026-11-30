@@ -91,7 +91,7 @@ The fingerprint identifies a query pattern; it is not an execution/sample ID.`,
 				lastRunAt = summary.LastRunAt.Format("2006-01-02 15:04:05")
 			}
 
-			return ch.Printer.PrintResource([]*QuerySummaryRow{{
+			if err := ch.Printer.PrintResource([]*QuerySummaryRow{{
 				Fingerprint:   summary.Fingerprint,
 				Keyspace:      summary.Keyspace,
 				Statement:     summary.StatementType,
@@ -109,7 +109,12 @@ The fingerprint identifies a query pattern; it is not an execution/sample ID.`,
 				Tables:        strings.Join(summary.Tables, ", "),
 				Multishard:    summary.Multishard,
 				Query:         summary.NormalizedSQL,
-			}})
+			}}); err != nil {
+				return err
+			}
+			printAgentTip(cmd.Context(), ch, client, database, branch,
+				fmt.Sprintf("--fingerprint %s --keyspace %s", summary.Fingerprint, summary.Keyspace))
+			return nil
 		},
 	}
 

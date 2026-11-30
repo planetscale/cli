@@ -109,7 +109,15 @@ func QueriesCmd(ch *cmdutil.Helper) *cobra.Command {
 			if ch.Printer.Format() == printer.JSON {
 				return ch.Printer.PrintJSON(insights)
 			}
-			return ch.Printer.PrintResource(toQueryRows(insights))
+			if err := ch.Printer.PrintResource(toQueryRows(insights)); err != nil {
+				return err
+			}
+			if len(insights) > 0 {
+				top := insights[0]
+				printAgentTip(ctx, ch, client, database, branch,
+					fmt.Sprintf("--fingerprint %s --keyspace %s", top.Fingerprint, top.Keyspace))
+			}
+			return nil
 		},
 	}
 
