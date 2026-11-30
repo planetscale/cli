@@ -38,6 +38,7 @@ type CreateDatabaseRequest struct {
 	CloudflareAccountID string         `json:"cloudflare_account_id,omitempty"`
 	CloudflareTimestamp string         `json:"cloudflare_timestamp,omitempty"`
 	CloudflareSignature string         `json:"cloudflare_signature,omitempty"`
+	EncryptionKeyID     string         `json:"encryption_key_id,omitempty"`
 }
 
 // DatabaseRequest encapsulates the request for getting a single database.
@@ -172,6 +173,7 @@ type Database struct {
 	ProductionBranchWebConsole bool           `json:"production_branch_web_console"`
 	MigrationTableName         *string        `json:"migration_table_name"`
 	MigrationFramework         *string        `json:"migration_framework"`
+	EncryptionKeyID            string         `json:"encryption_key_id,omitempty"`
 	CreatedAt                  time.Time      `json:"created_at"`
 	UpdatedAt                  time.Time      `json:"updated_at"`
 }
