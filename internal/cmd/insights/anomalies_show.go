@@ -96,7 +96,7 @@ along with the queries whose activity correlates with it.`,
 
 			top, _ := topCorrelation(anomaly.Correlations)
 			printAgentTip(ctx, ch, client, database, branch,
-				fmt.Sprintf("--fingerprint %s --keyspace %s", top.Fingerprint, top.Keyspace))
+				queryRunFlags(top.Fingerprint, top.Keyspace))
 			return nil
 		},
 	}

@@ -113,7 +113,7 @@ The fingerprint identifies a query pattern; it is not an execution/sample ID.`,
 				return err
 			}
 			printAgentTip(cmd.Context(), ch, client, database, branch,
-				fmt.Sprintf("--fingerprint %s --keyspace %s", summary.Fingerprint, summary.Keyspace))
+				queryRunFlags(summary.Fingerprint, summary.Keyspace))
 			return nil
 		},
 	}

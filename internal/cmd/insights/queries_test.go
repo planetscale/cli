@@ -273,6 +273,38 @@ func TestInsights_AgentRunCreateCmd_RequiresForceInJSON(t *testing.T) {
 	c.Assert(err, qt.ErrorMatches, `cannot start an Insights Agent run .*run with --force.*`)
 }
 
+func TestInsights_AgentRunCreateCmd_AcceptsEmptyKeyspace(t *testing.T) {
+	c := qt.New(t)
+
+	ch := testHelper(&bytes.Buffer{}, printer.JSON, &ps.Client{})
+
+	cmd := AgentRunCreateCmd(ch)
+	cmd.SetArgs([]string{"mydb", "main", "--fingerprint", "b129e8fa", "--keyspace", ""})
+	err := cmd.Execute()
+
+	// Reaching the confirmation means the flags parsed.
+	c.Assert(err, qt.ErrorMatches, `cannot start an Insights Agent run .*run with --force.*`)
+}
+
+func TestInsights_QueriesCmd_HumanTipQuotesEmptyKeyspace(t *testing.T) {
+	c := qt.New(t)
+
+	svc := &mock.QueryInsightsService{
+		ListQueriesFn: func(ctx context.Context, req *ps.ListQueryInsightsRequest, opts ...ps.ListOption) ([]*ps.QueryInsight, error) {
+			return []*ps.QueryInsight{{ID: "q1", Fingerprint: "b129e8fa", Keyspace: "", NormalizedSQL: "select ?"}}, nil
+		},
+	}
+
+	var buf bytes.Buffer
+	ch := testHelper(&buf, printer.Human, &ps.Client{QueryInsights: svc, Organizations: orgService(true)})
+	ch.Printer.SetHumanOutput(&buf)
+
+	cmd := QueriesCmd(ch)
+	cmd.SetArgs([]string{"mydb", "main"})
+	c.Assert(cmd.Execute(), qt.IsNil)
+	c.Assert(buf.String(), qt.Contains, "pscale insights agent runs create mydb main --org planetscale --fingerprint b129e8fa --keyspace ''")
+}
+
 func TestInsights_QuerySamplesCmd(t *testing.T) {
 	c := qt.New(t)
 

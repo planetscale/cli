@@ -2,6 +2,7 @@ package insights
 
 import (
 	"context"
+	"fmt"
 
 	"github.com/fatih/color"
 
@@ -36,4 +37,13 @@ func printAgentTip(ctx context.Context, ch *cmdutil.Helper, client *ps.Client, d
 	ch.Printer.Printf("\n%s\n", color.New(color.Faint).Sprintf(
 		"Tip: to have Insights Agent fix this and open a pull request, run: pscale insights agent runs create %s %s --org %s %s",
 		database, branch, ch.Config.Organization, target))
+}
+
+// queryRunFlags selects one query for a run. A query that no keyspace served
+// has an empty keyspace, which has to be quoted to stay the flag's argument.
+func queryRunFlags(fingerprint, keyspace string) string {
+	if keyspace == "" {
+		keyspace = "''"
+	}
+	return fmt.Sprintf("--fingerprint %s --keyspace %s", fingerprint, keyspace)
 }

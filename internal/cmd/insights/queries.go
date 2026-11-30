@@ -115,7 +115,7 @@ func QueriesCmd(ch *cmdutil.Helper) *cobra.Command {
 			if len(insights) > 0 {
 				top := insights[0]
 				printAgentTip(ctx, ch, client, database, branch,
-					fmt.Sprintf("--fingerprint %s --keyspace %s", top.Fingerprint, top.Keyspace))
+					queryRunFlags(top.Fingerprint, top.Keyspace))
 			}
 			return nil
 		},

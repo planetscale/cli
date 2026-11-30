@@ -91,7 +91,7 @@ func AnomaliesCmd(ch *cmdutil.Helper) *cobra.Command {
 			}
 			if top, ok := topCorrelation(anomaly.Correlations); ok {
 				printAgentTip(ctx, ch, client, database, branch,
-					fmt.Sprintf("--fingerprint %s --keyspace %s", top.Fingerprint, top.Keyspace))
+					queryRunFlags(top.Fingerprint, top.Keyspace))
 			}
 			return nil
 		},
