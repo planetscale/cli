@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"net/url"
+	"strings"
 	"testing"
 	"time"
 
@@ -456,14 +457,10 @@ func TestInsights_QuerySummaryCmd(t *testing.T) {
 
 func TestInsights_QuerySummaryCmd_Human(t *testing.T) {
 	c := qt.New(t)
-	tips := map[bool]string{
-		true: "Tip: to have Insights Agent fix this and open a pull request (a billed run), run: " +
-			"pscale insights agent runs create mydb main --org planetscale --fingerprint b129e8fa --keyspace mydb",
-		false: "Tip: Insights Agent can investigate this and open a pull request with a fix (runs are billed): " +
-			"https://app.planetscale.com/planetscale/mydb/main/insights/agent",
-	}
+	tip := "Tip: to have Insights Agent fix this and open a pull request (a billed run), run: " +
+		"pscale insights agent runs create mydb main --org planetscale --fingerprint b129e8fa --keyspace mydb"
 
-	for allowAgent, tip := range tips {
+	for _, allowAgent := range []bool{true, false} {
 		svc := &mock.QueryInsightsService{
 			GetQuerySummaryFn: func(ctx context.Context, req *ps.GetQuerySummaryRequest, opts ...ps.ListOption) (*ps.QuerySummary, error) {
 				return &ps.QuerySummary{
@@ -486,7 +483,7 @@ func TestInsights_QuerySummaryCmd_Human(t *testing.T) {
 		c.Assert(buf.String(), qt.Contains, "b129e8fa")
 		c.Assert(buf.String(), qt.Contains, "20")
 		c.Assert(buf.String(), qt.Contains, "select 1")
-		c.Assert(buf.String(), qt.Contains, tip)
+		c.Assert(strings.Contains(buf.String(), tip), qt.Equals, allowAgent)
 	}
 }
 

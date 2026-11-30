@@ -2,7 +2,6 @@ package insights
 
 import (
 	"context"
-	"fmt"
 
 	"github.com/fatih/color"
 
@@ -11,32 +10,30 @@ import (
 	"github.com/planetscale/cli/internal/printer"
 )
 
-// printAgentTip ends human output with a pointer to Insights Agent for one
-// finding: the command that starts a run when the organization allows runs,
-// and the Insights Agent page otherwise. target holds the run's selector
-// flags, such as "--fingerprint <fp> --keyspace <ks>". An empty branch means
-// the database's default branch.
+// printAgentTip ends human output with the command that starts an Insights
+// Agent run for one finding. target holds the run's selector flags, such as
+// "--fingerprint <fp> --keyspace <ks>". An empty branch means the database's
+// default branch. The tip is omitted when the organization does not allow
+// Insights Agent or a lookup fails.
 func printAgentTip(ctx context.Context, ch *cmdutil.Helper, client *ps.Client, database, branch, target string) {
 	if ch.Printer.Format() != printer.Human {
 		return
 	}
 
-	organization := ch.Config.Organization
+	org, err := client.Organizations.Get(ctx, &ps.GetOrganizationRequest{Organization: ch.Config.Organization})
+	if err != nil || !org.AllowInsightsAgent {
+		return
+	}
+
 	if branch == "" {
-		db, err := client.Databases.Get(ctx, &ps.GetDatabaseRequest{Organization: organization, Database: database})
+		db, err := client.Databases.Get(ctx, &ps.GetDatabaseRequest{Organization: ch.Config.Organization, Database: database})
 		if err != nil || db.DefaultBranch == "" {
 			return
 		}
 		branch = db.DefaultBranch
 	}
 
-	tip := fmt.Sprintf("Tip: Insights Agent can investigate this and open a pull request with a fix (runs are billed): %s/%s/%s/%s/insights/agent",
-		cmdutil.ApplicationURL, organization, database, branch)
-	org, err := client.Organizations.Get(ctx, &ps.GetOrganizationRequest{Organization: organization})
-	if err == nil && org.AllowInsightsAgent {
-		tip = fmt.Sprintf("Tip: to have Insights Agent fix this and open a pull request (a billed run), run: pscale insights agent runs create %s %s --org %s %s",
-			database, branch, organization, target)
-	}
-
-	ch.Printer.Printf("\n%s\n", color.New(color.Faint).Sprint(tip))
+	ch.Printer.Printf("\n%s\n", color.New(color.Faint).Sprintf(
+		"Tip: to have Insights Agent fix this and open a pull request (a billed run), run: pscale insights agent runs create %s %s --org %s %s",
+		database, branch, ch.Config.Organization, target))
 }
