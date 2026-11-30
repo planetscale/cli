@@ -172,6 +172,10 @@ func printDatabaseHuman(p *printer.Printer, db *Database) {
 		p.Printf("%-32s %s\n", "Migration Table Name", emptyAsDash(db.MigrationTableName))
 	}
 
+	if db.orig.EncryptionKeyID != "" {
+		p.Printf("%-32s %s\n", "Encryption Key", db.orig.EncryptionKeyID)
+	}
+
 	p.Printf("%-32s %s\n", "Created At", formatUnixMilli(db.CreatedAt))
 	p.Printf("%-32s %s\n", "Updated At", formatUnixMilli(db.UpdatedAt))
 }

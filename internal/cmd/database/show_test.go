@@ -172,3 +172,51 @@ func TestDatabase_ShowCmd_HumanVerticalPostgresOmitsVitessSettings(t *testing.T)
 	c.Assert(out, qt.Not(qt.Contains), "Automatic Migrations")
 	c.Assert(out, qt.Not(qt.Contains), "Migration Framework")
 }
+
+func TestDatabase_ShowCmd_EncryptionKey(t *testing.T) {
+	show := func(c *qt.C, format printer.Format, keyID string) string {
+		var buf bytes.Buffer
+		p := printer.NewPrinter(&format)
+		p.SetHumanOutput(&buf)
+		p.SetResourceOutput(&buf)
+
+		svc := &mock.DatabaseService{
+			GetFn: func(ctx context.Context, req *ps.GetDatabaseRequest) (*ps.Database, error) {
+				return &ps.Database{Name: "pg-db", Kind: "postgresql", EncryptionKeyID: keyID}, nil
+			},
+		}
+
+		ch := &cmdutil.Helper{
+			Printer: p,
+			Config:  &config.Config{Organization: "planetscale"},
+			Client: func() (*ps.Client, error) {
+				return &ps.Client{Databases: svc}, nil
+			},
+		}
+
+		cmd := ShowCmd(ch)
+		cmd.SetArgs([]string{"pg-db"})
+		c.Assert(cmd.Execute(), qt.IsNil)
+		return buf.String()
+	}
+
+	t.Run("human", func(t *testing.T) {
+		c := qt.New(t)
+		c.Assert(show(c, printer.Human, testEncryptionKeyID), qt.Matches, `(?s).*Encryption Key\s+`+testEncryptionKeyID+`\n.*`)
+		c.Assert(show(c, printer.Human, ""), qt.Not(qt.Contains), "Encryption Key")
+	})
+
+	t.Run("json", func(t *testing.T) {
+		c := qt.New(t)
+		c.Assert(show(c, printer.JSON, testEncryptionKeyID), qt.Contains, `"encryption_key_id": "`+testEncryptionKeyID+`"`)
+		c.Assert(show(c, printer.JSON, ""), qt.Not(qt.Contains), "encryption_key_id")
+	})
+
+	t.Run("csv has no key column", func(t *testing.T) {
+		c := qt.New(t)
+		out := show(c, printer.CSV, testEncryptionKeyID)
+		c.Assert(out, qt.Contains, "pg-db")
+		c.Assert(strings.ToLower(out), qt.Not(qt.Contains), "encryption")
+		c.Assert(out, qt.Not(qt.Contains), testEncryptionKeyID)
+	})
+}
