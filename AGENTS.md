@@ -397,7 +397,7 @@ pscale branch query-patterns delete <database> <branch> <report-id> --org <org> 
 
 `queries show` takes an individual execution/sample `id`; `queries samples` and `queries summary` take a query `fingerprint`. These identifiers are not interchangeable. `queries summary` requires the keyspace from the queries list and accepts `--period`, or a paired `--from`/`--to` ISO 8601 range.
 
-To fix a slow query or schema recommendation, offer `pscale insights agent runs create` with its `--fingerprint` and `--keyspace`, or `--schema-recommendation <number>`. Runs are billed and may open a pull request, so ask the user first, then pass `--force`.
+To fix a slow query or schema recommendation, offer `pscale insights agent runs create` with its `--fingerprint` and `--keyspace`, or `--schema-recommendation <number>`. Runs may open a pull request, so ask the user first, then pass `--force`.
 
 `branch query-patterns download` generates a new report, waits, and writes CSV. Use list/show/delete for reports that already exist.
 

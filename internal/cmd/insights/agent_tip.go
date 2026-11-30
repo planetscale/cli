@@ -34,6 +34,6 @@ func printAgentTip(ctx context.Context, ch *cmdutil.Helper, client *ps.Client, d
 	}
 
 	ch.Printer.Printf("\n%s\n", color.New(color.Faint).Sprintf(
-		"Tip: to have Insights Agent fix this and open a pull request (a billed run), run: pscale insights agent runs create %s %s --org %s %s",
+		"Tip: to have Insights Agent fix this and open a pull request, run: pscale insights agent runs create %s %s --org %s %s",
 		database, branch, ch.Config.Organization, target))
 }

@@ -270,7 +270,7 @@ func TestInsights_AgentRunCreateCmd_RequiresForceInJSON(t *testing.T) {
 	cmd.SetArgs([]string{"mydb", "main", "--schema-recommendation", "3"})
 	err := cmd.Execute()
 
-	c.Assert(err, qt.ErrorMatches, `cannot start a billed Insights Agent run .*run with --force.*`)
+	c.Assert(err, qt.ErrorMatches, `cannot start an Insights Agent run .*run with --force.*`)
 }
 
 func TestInsights_QuerySamplesCmd(t *testing.T) {
@@ -457,7 +457,7 @@ func TestInsights_QuerySummaryCmd(t *testing.T) {
 
 func TestInsights_QuerySummaryCmd_Human(t *testing.T) {
 	c := qt.New(t)
-	tip := "Tip: to have Insights Agent fix this and open a pull request (a billed run), run: " +
+	tip := "Tip: to have Insights Agent fix this and open a pull request, run: " +
 		"pscale insights agent runs create mydb main --org planetscale --fingerprint b129e8fa --keyspace mydb"
 
 	for _, allowAgent := range []bool{true, false} {

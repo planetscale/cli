@@ -36,7 +36,7 @@ to review slow queries, or up to five schema recommendation numbers with
 "pscale insights queries" and recommendation numbers with
 "pscale insights recommendations".
 
-Runs are billed, so the command asks for confirmation. Pass --force to skip it.`,
+The command asks for confirmation before starting a run. Pass --force to skip it.`,
 		Example: `  pscale insights agent runs create mydb main --org myorg --fingerprint 59801dae501c --keyspace mydb
   pscale insights agent runs create mydb main --org myorg --schema-recommendation 3,4
   pscale insights agent runs create mydb main --org myorg --schema-recommendation 3 --force --format json`,
@@ -107,14 +107,14 @@ Runs are billed, so the command asks for confirmation. Pass --force to skip it.`
 
 func confirmAgentRun(ch *cmdutil.Helper) error {
 	if ch.Printer.Format() != printer.Human {
-		return fmt.Errorf(`cannot start a billed Insights Agent run with the output format "%s" (run with --force to override)`, ch.Printer.Format())
+		return fmt.Errorf(`cannot start an Insights Agent run with the output format "%s" (run with --force to override)`, ch.Printer.Format())
 	}
 	if !printer.IsTTY {
-		return errors.New("cannot confirm starting a billed Insights Agent run (run with --force to override)")
+		return errors.New("cannot confirm starting an Insights Agent run (run with --force to override)")
 	}
 
 	prompt := &survey.Confirm{
-		Message: "Start an Insights Agent run? Runs are billed, and the agent may open a pull request.",
+		Message: "Start an Insights Agent run? The agent may open a pull request.",
 		Default: false,
 	}
 	var confirm bool
