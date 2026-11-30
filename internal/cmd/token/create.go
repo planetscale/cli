@@ -69,7 +69,7 @@ func CreateCmd(ch *cmdutil.Helper) *cobra.Command {
 }
 
 func printTTLRequiredWarning(w io.Writer) {
-	fmt.Fprintf(w, "%s Service tokens will soon require an expiration. Pass --ttl with a number of seconds.\n", printer.BoldYellow("Warning:"))
+	fmt.Fprintf(w, "%s Service tokens need an expiration date. Pass --ttl with a number of seconds.\n", printer.BoldYellow("Warning:"))
 }
 
 func stringPtrOrNil(s string) *string {

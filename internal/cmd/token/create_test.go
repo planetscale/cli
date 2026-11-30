@@ -394,7 +394,7 @@ func TestServiceToken_CreateCmdWithoutTTLWarns(t *testing.T) {
 
 	c.Assert(err, qt.IsNil)
 	c.Assert(svc.CreateFnInvoked, qt.IsTrue)
-	c.Assert(errBuf.String(), qt.Contains, "Service tokens will soon require an expiration. Pass --ttl with a number of seconds.")
+	c.Assert(errBuf.String(), qt.Contains, "Service tokens need an expiration date. Pass --ttl with a number of seconds.")
 }
 
 func TestServiceToken_CreateCmdWithTTLDoesNotWarn(t *testing.T) {
@@ -465,7 +465,7 @@ func TestServiceToken_UpdateCmdWithNeverWarns(t *testing.T) {
 	cmd.SetArgs([]string{"update", "123456", "--ttl", "never", "--org", "planetscale"})
 	c.Assert(cmd.Execute(), qt.IsNil)
 
-	c.Assert(errBuf.String(), qt.Contains, "Service tokens will soon require an expiration. Pass --ttl with a number of seconds.")
+	c.Assert(errBuf.String(), qt.Contains, "Service tokens need an expiration date. Pass --ttl with a number of seconds.")
 }
 
 func TestServiceToken_DuplicateCmdWithoutTTLWarns(t *testing.T) {
@@ -500,5 +500,5 @@ func TestServiceToken_DuplicateCmdWithoutTTLWarns(t *testing.T) {
 	cmd.SetArgs([]string{"duplicate", "123456", "--name", "copy-token", "--org", "planetscale"})
 	c.Assert(cmd.Execute(), qt.IsNil)
 
-	c.Assert(errBuf.String(), qt.Contains, "Service tokens will soon require an expiration. Pass --ttl with a number of seconds.")
+	c.Assert(errBuf.String(), qt.Contains, "Service tokens need an expiration date. Pass --ttl with a number of seconds.")
 }
