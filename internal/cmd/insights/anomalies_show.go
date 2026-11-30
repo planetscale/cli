@@ -81,7 +81,6 @@ along with the queries whose activity correlates with it.`,
 
 			ch.Printer.Printf("\n%s\n", printer.Bold("Correlated queries:"))
 			rows := make([]*CorrelationRow, 0, len(anomaly.Correlations))
-			top := anomaly.Correlations[0]
 			for _, c := range anomaly.Correlations {
 				rows = append(rows, &CorrelationRow{
 					Correlation: round2(c.R),
@@ -90,14 +89,12 @@ along with the queries whose activity correlates with it.`,
 					TabletType:  c.TabletType,
 					Query:       truncate(c.NormalizedSQL, 60),
 				})
-				if c.R > top.R {
-					top = c
-				}
 			}
 			if err := ch.Printer.PrintResource(rows); err != nil {
 				return err
 			}
 
+			top, _ := topCorrelation(anomaly.Correlations)
 			printAgentTip(ctx, ch, client, database, branch,
 				fmt.Sprintf("--fingerprint %s --keyspace %s", top.Fingerprint, top.Keyspace))
 			return nil

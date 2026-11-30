@@ -152,6 +152,28 @@ func TestInsights_AnomaliesCmd(t *testing.T) {
 	c.Assert(out[0]["active"], qt.Equals, true)
 }
 
+func TestInsights_AnomaliesCmd_HumanTipNamesTopCorrelatedQuery(t *testing.T) {
+	c := qt.New(t)
+
+	svc := &mock.QueryInsightsService{
+		ListAnomaliesFn: func(ctx context.Context, req *ps.ListAnomaliesRequest, opts ...ps.ListOption) ([]*ps.Anomaly, error) {
+			return []*ps.Anomaly{
+				{ID: "a1", Correlations: []ps.Correlation{{R: 0.5, Fingerprint: "weak", Keyspace: "mydb"}}},
+				{ID: "a2", Correlations: []ps.Correlation{{R: 0.9, Fingerprint: "strong", Keyspace: "mydb"}}},
+			}, nil
+		},
+	}
+
+	var buf bytes.Buffer
+	ch := testHelper(&buf, printer.Human, &ps.Client{QueryInsights: svc, Organizations: orgService(true)})
+	ch.Printer.SetHumanOutput(&buf)
+
+	cmd := AnomaliesCmd(ch)
+	cmd.SetArgs([]string{"mydb", "main"})
+	c.Assert(cmd.Execute(), qt.IsNil)
+	c.Assert(buf.String(), qt.Contains, "pscale insights agent runs create mydb main --org planetscale --fingerprint strong --keyspace mydb")
+}
+
 func TestInsights_RecommendationsCmd(t *testing.T) {
 	c := qt.New(t)
 

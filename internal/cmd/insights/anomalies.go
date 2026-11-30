@@ -72,11 +72,37 @@ func AnomaliesCmd(ch *cmdutil.Helper) *cobra.Command {
 					MinutesInViolation: a.MinutesInViolation,
 				})
 			}
-			return ch.Printer.PrintResource(rows)
+			if err := ch.Printer.PrintResource(rows); err != nil {
+				return err
+			}
+
+			var correlations []ps.Correlation
+			for _, a := range anomalies {
+				correlations = append(correlations, a.Correlations...)
+			}
+			if top, ok := topCorrelation(correlations); ok {
+				printAgentTip(ctx, ch, client, database, branch,
+					fmt.Sprintf("--fingerprint %s --keyspace %s", top.Fingerprint, top.Keyspace))
+			}
+			return nil
 		},
 	}
 
 	cmd.AddCommand(AnomaliesShowCmd(ch))
 
 	return cmd
+}
+
+// topCorrelation returns the query most strongly correlated with an anomaly.
+func topCorrelation(correlations []ps.Correlation) (ps.Correlation, bool) {
+	if len(correlations) == 0 {
+		return ps.Correlation{}, false
+	}
+	top := correlations[0]
+	for _, c := range correlations[1:] {
+		if c.R > top.R {
+			top = c
+		}
+	}
+	return top, true
 }
