@@ -31,9 +31,6 @@ PgBouncers attached to it must be deleted first.
 
 This command is only available for PostgreSQL databases.`,
 		Args: cmdutil.RequiredArgs("database", "branch", "name"),
-		// Detachment is behind a feature flag on the API. Keep the command out
-		// of help output until it is generally available.
-		Hidden: true,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			ctx := cmd.Context()
 			database, sourceBranch, name := args[0], args[1], args[2]
