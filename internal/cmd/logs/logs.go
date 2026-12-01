@@ -216,6 +216,10 @@ func createQuery(f *flags) string {
 	filter := strings.TrimSpace(parts[0])
 	if filter == "" {
 		filter = "*"
+	} else {
+		// LogsQL binds AND tighter than OR, so group the user's filter to keep
+		// the time, level, shard, and server filters below applied to all of it.
+		filter = "(" + filter + ")"
 	}
 
 	timeFilter := f.period

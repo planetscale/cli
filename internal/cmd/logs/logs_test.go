@@ -39,10 +39,15 @@ func TestCreateQueryMatchesAppQueryShape(t *testing.T) {
 				limit:   25,
 				page:    3,
 			},
-			want: "timeout _time:6h (planetscale.level:ERROR OR planetscale.level:WARNING) " +
+			want: "(timeout) _time:6h (planetscale.level:ERROR OR planetscale.level:WARNING) " +
 				"(planetscale.shard:shard-1 OR planetscale.shard:shard-2) " +
 				"(planetscale.role:primary OR planetscale.pod:pod-2) " +
 				"| unpack_json | fields _msg | sort by (_time desc) | offset 50",
+		},
+		{
+			name:  "or query stays scoped to time range and servers",
+			flags: &flags{query: "foo or bar", period: "1h", servers: []string{"primary"}, limit: 100, page: 1},
+			want:  "(foo or bar) _time:1h (planetscale.role:primary) | sort by (_time desc) | offset 0",
 		},
 		{
 			name:  "all servers",
@@ -155,13 +160,13 @@ func TestPrintHumanLogsLineOriented(t *testing.T) {
 func TestLogsCmdPrinterFormatsAndSignedQuery(t *testing.T) {
 	for _, format := range []printer.Format{printer.Human, printer.JSON, printer.CSV} {
 		t.Run(format.String(), func(t *testing.T) {
-			wantLogsQuery := "failed _time:6h (planetscale.level:ERROR OR planetscale.level:WARNING) " +
+			wantLogsQuery := "(failed) _time:6h (planetscale.level:ERROR OR planetscale.level:WARNING) " +
 				"(planetscale.shard:s1 OR planetscale.shard:s2) " +
 				"(planetscale.role:primary OR planetscale.pod:pod-2) " +
 				"| fields _msg | sort by (_time desc) | offset 50"
 			args := []string{"db", "main", "--org", "acme", "--query", "failed | fields _msg", "--period", "6h", "--level", "error,warning", "--server", "primary,pod-2", "--shard", "s1,s2", "--limit", "25", "--page", "3"}
 			if format == printer.JSON {
-				wantLogsQuery = "failed _time:[2026-08-20T16:00:00Z, 2026-08-20T18:00:00Z] " +
+				wantLogsQuery = "(failed) _time:[2026-08-20T16:00:00Z, 2026-08-20T18:00:00Z] " +
 					"(planetscale.level:ERROR OR planetscale.level:WARNING) " +
 					"(planetscale.shard:s1 OR planetscale.shard:s2) " +
 					"(planetscale.role:primary OR planetscale.pod:pod-2) " +
