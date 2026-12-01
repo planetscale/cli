@@ -20,9 +20,14 @@ func IPRestrictionCmd(ch *cmdutil.Helper) *cobra.Command {
 		Short:   "Manage Postgres IP restrictions",
 		Long: `Manage IP restrictions for a PostgreSQL database.
 
-IP restrictions limit which IPv4 addresses or ranges can connect. Rules can
-optionally be scoped to a specific Postgres schema and/or role. This command
-is only available for PostgreSQL databases.`,
+IP restrictions are an allowlist of IPv4 CIDR ranges. With no rules, all
+connections are allowed. When one or more rules exist, each connection must
+match at least one rule (client IP in a CIDR range, role empty or matching
+the login role, and database empty or matching the connection database).
+
+Rules apply to all branches of the database, including branches created later,
+and cannot be scoped to a single branch. This command is only available for
+PostgreSQL databases.`,
 	}
 
 	cmd.AddCommand(IPRestrictionListCmd(ch))
@@ -37,7 +42,7 @@ is only available for PostgreSQL databases.`,
 // IPRestrictionEntry is the human/JSON/CSV view of a Postgres IP restriction entry.
 type IPRestrictionEntry struct {
 	ID          string `header:"id" json:"id"`
-	Schema      string `header:"schema" json:"schema"`
+	Schema      string `header:"database" json:"schema"`
 	Role        string `header:"role" json:"role"`
 	CIDRs       string `header:"cidrs" json:"cidrs"`
 	Description string `header:"description" json:"description"`
