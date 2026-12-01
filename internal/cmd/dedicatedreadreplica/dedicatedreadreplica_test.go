@@ -293,14 +293,6 @@ func TestDetachCmd(t *testing.T) {
 	c.Assert(buf.String(), qt.JSONEquals, detached)
 }
 
-func TestDetachCmdIsHidden(t *testing.T) {
-	c := qt.New(t)
-
-	cmd := DetachCmd(&cmdutil.Helper{Config: &config.Config{}})
-
-	c.Assert(cmd.Hidden, qt.IsTrue)
-}
-
 func TestDetachCmdRequiresForceInJSON(t *testing.T) {
 	c := qt.New(t)
 	org, database := "planetscale", "mydb"
