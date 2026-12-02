@@ -14,7 +14,11 @@ func IPRestrictionListCmd(ch *cmdutil.Helper) *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "list <database>",
 		Short: "List IP restriction entries for a Postgres database",
-		Args:  cmdutil.RequiredArgs("database"),
+		Long: `List IP restriction allowlist rules for a PostgreSQL database.
+
+Rules apply to all branches of the database. When no rules exist, all
+connections are allowed.`,
+		Args: cmdutil.RequiredArgs("database"),
 		ValidArgsFunction: func(cmd *cobra.Command, args []string, toComplete string) ([]string, cobra.ShellCompDirective) {
 			return cmdutil.DatabaseCompletionFunc(ch, cmd, args, toComplete)
 		},
