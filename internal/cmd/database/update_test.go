@@ -67,6 +67,8 @@ func TestDatabase_UpdateCmd(t *testing.T) {
 			c.Assert(*req.InsightsRawQueries, qt.IsFalse)
 			c.Assert(req.ProductionBranchWebConsole, qt.IsNotNil)
 			c.Assert(*req.ProductionBranchWebConsole, qt.IsFalse)
+			c.Assert(req.MultipleAdminsRequiredForDeletion, qt.IsNotNil)
+			c.Assert(*req.MultipleAdminsRequiredForDeletion, qt.IsTrue)
 			return res, nil
 		},
 	}
@@ -97,6 +99,7 @@ func TestDatabase_UpdateCmd(t *testing.T) {
 		"--migration-table-name", tableName,
 		"--insights-raw-queries=false",
 		"--production-branch-web-console=false",
+		"--multiple-admins-required-for-deletion=true",
 	})
 	err := cmd.Execute()
 

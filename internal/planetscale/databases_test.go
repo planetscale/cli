@@ -529,6 +529,7 @@ func TestDatabases_UpdateSettings(t *testing.T) {
 		c.Assert(body["migration_framework"], qt.Equals, framework)
 		c.Assert(body["migration_table_name"], qt.Equals, tableName)
 		c.Assert(body["production_branch_web_console"], qt.Equals, disabled)
+		c.Assert(body["multiple_admins_required_for_deletion"], qt.Equals, requireApproval)
 
 		w.WriteHeader(200)
 		out := `{
@@ -559,19 +560,20 @@ func TestDatabases_UpdateSettings(t *testing.T) {
 
 	ctx := context.Background()
 	db, err := client.Databases.UpdateSettings(ctx, &UpdateDatabaseSettingsRequest{
-		Organization:               testOrg,
-		Database:                   testDatabase,
-		NewName:                    &newName,
-		DefaultBranch:              &defaultBranch,
-		RequireApprovalForDeploy:   &requireApproval,
-		RestrictBranchRegion:       &disabled,
-		AllowDataBranching:         &disabled,
-		AllowForeignKeyConstraints: &disabled,
-		AutomaticMigrations:        &disabled,
-		MigrationFramework:         &framework,
-		MigrationTableName:         &tableName,
-		InsightsRawQueries:         &insightsRaw,
-		ProductionBranchWebConsole: &disabled,
+		Organization:                      testOrg,
+		Database:                          testDatabase,
+		NewName:                           &newName,
+		DefaultBranch:                     &defaultBranch,
+		RequireApprovalForDeploy:          &requireApproval,
+		RestrictBranchRegion:              &disabled,
+		AllowDataBranching:                &disabled,
+		AllowForeignKeyConstraints:        &disabled,
+		AutomaticMigrations:               &disabled,
+		MigrationFramework:                &framework,
+		MigrationTableName:                &tableName,
+		InsightsRawQueries:                &insightsRaw,
+		ProductionBranchWebConsole:        &disabled,
+		MultipleAdminsRequiredForDeletion: &requireApproval,
 	})
 
 	c.Assert(err, qt.IsNil)
