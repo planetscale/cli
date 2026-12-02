@@ -16,6 +16,7 @@ type Keyspace struct {
 	Sharded                          bool                              `json:"sharded"`
 	Replicas                         uint64                            `json:"replicas"`
 	ExtraReplicas                    uint64                            `json:"extra_replicas"`
+	RdonlyReplicas                   int                               `json:"rdonly_replicas"`
 	ResizePending                    bool                              `json:"resize_pending"`
 	Resizing                         bool                              `json:"resizing"`
 	Ready                            bool                              `json:"ready"`
@@ -175,12 +176,13 @@ type keyspacesResponse struct {
 }
 
 type ResizeKeyspaceRequest struct {
-	Organization  string  `json:"-"`
-	Database      string  `json:"-"`
-	Branch        string  `json:"-"`
-	Keyspace      string  `json:"-"`
-	ExtraReplicas *uint   `json:"extra_replicas,omitempty"`
-	ClusterSize   *string `json:"cluster_size,omitempty"`
+	Organization   string  `json:"-"`
+	Database       string  `json:"-"`
+	Branch         string  `json:"-"`
+	Keyspace       string  `json:"-"`
+	ExtraReplicas  *uint   `json:"extra_replicas,omitempty"`
+	ClusterSize    *string `json:"cluster_size,omitempty"`
+	RdonlyReplicas *uint   `json:"rdonly_replicas,omitempty"`
 }
 
 type KeyspaceResizeRequest struct {
@@ -194,6 +196,9 @@ type KeyspaceResizeRequest struct {
 	Replicas         uint `json:"replicas"`
 	ExtraReplicas    uint `json:"extra_replicas"`
 	PreviousReplicas uint `json:"previous_replicas"`
+
+	RdonlyReplicas         *uint `json:"rdonly_replicas"`
+	PreviousRdonlyReplicas *uint `json:"previous_rdonly_replicas"`
 
 	UpdatedAt   time.Time  `json:"updated_at"`
 	CreatedAt   time.Time  `json:"created_at"`

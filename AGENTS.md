@@ -504,6 +504,7 @@ pscale keyspace create-external <database> <branch> <keyspace> --org <org> --for
   --host <host> --source-database <remote-db> --username <user> --password <password> \
   --ssl-mode required --dry-run
 pscale keyspace resize <database> <branch> <keyspace> --org <org> --format json --cluster-size PS_20E
+pscale keyspace resize <database> <branch> <keyspace> --org <org> --format json --rdonly-replicas 2  # 0 removes them
 pscale keyspace resize status <database> <branch> <keyspace> --org <org> --format json
 ```
 

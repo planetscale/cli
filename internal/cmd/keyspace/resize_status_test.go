@@ -68,3 +68,92 @@ func TestKeyspace_ResizeStatusCmd(t *testing.T) {
 	c.Assert(svc.ResizeStatusFnInvoked, qt.IsTrue)
 	c.Assert(buf.String(), qt.JSONEquals, krr)
 }
+
+func TestKeyspace_ResizeStatusCmdHumanRdonlyReplicas(t *testing.T) {
+	c := qt.New(t)
+
+	var buf bytes.Buffer
+	format := printer.Human
+
+	p := printer.NewPrinter(&format)
+	p.SetResourceOutput(&buf)
+
+	rdonly := uint(3)
+	previousRdonly := uint(1)
+
+	krr := &ps.KeyspaceResizeRequest{
+		ID:                     "wantid",
+		State:                  "pending",
+		RdonlyReplicas:         &rdonly,
+		PreviousRdonlyReplicas: &previousRdonly,
+		CreatedAt:              time.Now(),
+	}
+
+	svc := &mock.KeyspacesService{
+		ResizeStatusFn: func(ctx context.Context, req *ps.KeyspaceResizeStatusRequest) (*ps.KeyspaceResizeRequest, error) {
+			return krr, nil
+		},
+	}
+
+	ch := &cmdutil.Helper{
+		Printer: p,
+		Config: &config.Config{
+			Organization: "planetscale",
+		},
+		Client: func() (*ps.Client, error) {
+			return &ps.Client{
+				Keyspaces: svc,
+			}, nil
+		},
+	}
+
+	cmd := ResizeStatusCmd(ch)
+	cmd.SetArgs([]string{"planetscale", "main", "sharded"})
+	err := cmd.Execute()
+	c.Assert(err, qt.IsNil)
+	c.Assert(buf.String(), qt.Matches, `(?s).*RDONLY REPLICAS.*PREVIOUS RDONLY REPLICAS.*\n.*\b3\b.*\b1\b.*`)
+}
+
+func TestKeyspace_ResizeStatusCmdHumanUnsetRdonlyReplicas(t *testing.T) {
+	c := qt.New(t)
+
+	var buf bytes.Buffer
+	format := printer.Human
+
+	p := printer.NewPrinter(&format)
+	p.SetResourceOutput(&buf)
+
+	previousRdonly := uint(3)
+
+	krr := &ps.KeyspaceResizeRequest{
+		ID:                     "wantid",
+		State:                  "pending",
+		PreviousRdonlyReplicas: &previousRdonly,
+		CreatedAt:              time.Now(),
+	}
+
+	svc := &mock.KeyspacesService{
+		ResizeStatusFn: func(ctx context.Context, req *ps.KeyspaceResizeStatusRequest) (*ps.KeyspaceResizeRequest, error) {
+			return krr, nil
+		},
+	}
+
+	ch := &cmdutil.Helper{
+		Printer: p,
+		Config: &config.Config{
+			Organization: "planetscale",
+		},
+		Client: func() (*ps.Client, error) {
+			return &ps.Client{
+				Keyspaces: svc,
+			}, nil
+		},
+	}
+
+	cmd := ResizeStatusCmd(ch)
+	cmd.SetArgs([]string{"planetscale", "main", "sharded"})
+	err := cmd.Execute()
+	c.Assert(err, qt.IsNil)
+	// The data row must go straight from EXTRA REPLICAS (0) to PREVIOUS RDONLY REPLICAS (3).
+	c.Assert(buf.String(), qt.Matches, `(?s).*RDONLY REPLICAS.*\n\s+pending\s+0\s+0\s+0\s+3\s+now.*`)
+}
