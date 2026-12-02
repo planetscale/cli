@@ -13,17 +13,18 @@ import (
 // UpdateCmd updates configurable database settings.
 func UpdateCmd(ch *cmdutil.Helper) *cobra.Command {
 	var flags struct {
-		newName                    string
-		defaultBranch              string
-		requireApprovalForDeploy   bool
-		restrictBranchRegion       bool
-		allowDataBranching         bool
-		allowForeignKeyConstraints bool
-		automaticMigrations        bool
-		migrationFramework         string
-		migrationTableName         string
-		insightsRawQueries         bool
-		productionBranchWebConsole bool
+		newName                           string
+		defaultBranch                     string
+		requireApprovalForDeploy          bool
+		restrictBranchRegion              bool
+		allowDataBranching                bool
+		allowForeignKeyConstraints        bool
+		automaticMigrations               bool
+		migrationFramework                string
+		migrationTableName                string
+		insightsRawQueries                bool
+		productionBranchWebConsole        bool
+		multipleAdminsRequiredForDeletion bool
 	}
 
 	cmd := &cobra.Command{
@@ -65,6 +66,10 @@ Flags marked "Vitess only" are rejected for PostgreSQL databases.`,
 			}
 			if cmd.Flags().Changed("production-branch-web-console") {
 				req.ProductionBranchWebConsole = &flags.productionBranchWebConsole
+				changed = true
+			}
+			if cmd.Flags().Changed("multiple-admins-required-for-deletion") {
+				req.MultipleAdminsRequiredForDeletion = &flags.multipleAdminsRequiredForDeletion
 				changed = true
 			}
 
@@ -163,6 +168,7 @@ Flags marked "Vitess only" are rejected for PostgreSQL databases.`,
 	cmd.Flags().StringVar(&flags.defaultBranch, "default-branch", "", "The default branch of the database (PostgreSQL and Vitess)")
 	cmd.Flags().BoolVar(&flags.restrictBranchRegion, "restrict-branch-region", false, "Limit branch creation to the database region (PostgreSQL and Vitess)")
 	cmd.Flags().BoolVar(&flags.productionBranchWebConsole, "production-branch-web-console", false, "Allow the web console on the production branch (PostgreSQL and Vitess)")
+	cmd.Flags().BoolVar(&flags.multipleAdminsRequiredForDeletion, "multiple-admins-required-for-deletion", false, "Require requests from two people to delete the database or one of its keyspaces (PostgreSQL and Vitess)")
 
 	cmd.Flags().BoolVar(&flags.insightsRawQueries, "insights-raw-queries", false, "Collect full SQL queries for Insights (Vitess only; PostgreSQL uses pgconf.pginsights.raw_queries)")
 	cmd.Flags().BoolVar(&flags.requireApprovalForDeploy, "require-approval-for-deploy", false, "Require admin approval for deploy requests (Vitess only)")
