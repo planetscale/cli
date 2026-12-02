@@ -168,6 +168,36 @@ func TestOrganizations_UpdateClearsSpendAlertAmount(t *testing.T) {
 	c.Assert(org.InvoiceBudgetAmount, qt.Equals, InvoiceBudgetAmount("0.0"))
 }
 
+func TestOrganizations_UpdateMultipleAdminsRequiredForDatabaseDeletion(t *testing.T) {
+	c := qt.New(t)
+
+	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var body map[string]interface{}
+		c.Assert(json.NewDecoder(r.Body).Decode(&body), qt.IsNil)
+		c.Assert(body, qt.DeepEquals, map[string]interface{}{
+			"multiple_admins_required_for_database_deletion": true,
+		})
+
+		w.WriteHeader(http.StatusOK)
+		_, err := w.Write([]byte(`{
+			"name": "my-cool-org",
+			"multiple_admins_required_for_database_deletion": true
+		}`))
+		c.Assert(err, qt.IsNil)
+	}))
+	defer ts.Close()
+
+	client, err := NewClient(WithBaseURL(ts.URL))
+	c.Assert(err, qt.IsNil)
+
+	org, err := client.Organizations.Update(context.Background(), &UpdateOrganizationRequest{
+		Organization: "my-cool-org",
+		MultipleAdminsRequiredForDatabaseDeletion: Pointer(true),
+	})
+	c.Assert(err, qt.IsNil)
+	c.Assert(org.MultipleAdminsRequiredForDatabaseDeletion, qt.IsTrue)
+}
+
 func TestInvoiceBudgetAmount_UnmarshalJSON(t *testing.T) {
 	c := qt.New(t)
 

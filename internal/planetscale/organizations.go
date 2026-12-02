@@ -18,12 +18,13 @@ type GetOrganizationRequest struct {
 }
 
 type UpdateOrganizationRequest struct {
-	Organization        string  `json:"-"`
-	BillingEmail        *string `json:"billing_email,omitempty"`
-	IDPManagedRoles     *bool   `json:"idp_managed_roles,omitempty"`
-	IDPSSOManagedRoles  *bool   `json:"idp_sso_managed_roles,omitempty"`
-	InvoiceBudgetAlerts *bool   `json:"invoice_budget_alerts,omitempty"`
-	InvoiceBudgetAmount *int64  `json:"invoice_budget_amount,omitempty"`
+	Organization                              string  `json:"-"`
+	BillingEmail                              *string `json:"billing_email,omitempty"`
+	IDPManagedRoles                           *bool   `json:"idp_managed_roles,omitempty"`
+	IDPSSOManagedRoles                        *bool   `json:"idp_sso_managed_roles,omitempty"`
+	InvoiceBudgetAlerts                       *bool   `json:"invoice_budget_alerts,omitempty"`
+	InvoiceBudgetAmount                       *int64  `json:"invoice_budget_amount,omitempty"`
+	MultipleAdminsRequiredForDatabaseDeletion *bool   `json:"multiple_admins_required_for_database_deletion,omitempty"`
 }
 
 func (r *UpdateOrganizationRequest) MarshalJSON() ([]byte, error) {
@@ -42,6 +43,9 @@ func (r *UpdateOrganizationRequest) MarshalJSON() ([]byte, error) {
 	}
 	if r.InvoiceBudgetAmount != nil {
 		body["invoice_budget_amount"] = *r.InvoiceBudgetAmount
+	}
+	if r.MultipleAdminsRequiredForDatabaseDeletion != nil {
+		body["multiple_admins_required_for_database_deletion"] = *r.MultipleAdminsRequiredForDatabaseDeletion
 	}
 	return json.Marshal(body)
 }
@@ -131,17 +135,18 @@ func (a *InvoiceBudgetAmount) UnmarshalJSON(b []byte) error {
 
 // Organization represents a PlanetScale organization.
 type Organization struct {
-	Name                         string              `json:"name"`
-	BillingEmail                 string              `json:"billing_email"`
-	IDPManagedRoles              bool                `json:"idp_managed_roles"`
-	IDPSSOManagedRoles           bool                `json:"idp_sso_managed_roles"`
-	InvoiceBudgetAlerts          bool                `json:"invoice_budget_alerts"`
-	InvoiceBudgetAmount          InvoiceBudgetAmount `json:"invoice_budget_amount"`
-	SuggestedInvoiceBudgetAmount InvoiceBudgetAmount `json:"suggested_invoice_budget_amount"`
-	CreatedAt                    time.Time           `json:"created_at"`
-	UpdatedAt                    time.Time           `json:"updated_at"`
-	RemainingFreeDatabases       int                 `json:"free_databases_remaining"`
-	AllowInsightsAgent           bool                `json:"allow_insights_agent"`
+	Name                                      string              `json:"name"`
+	BillingEmail                              string              `json:"billing_email"`
+	IDPManagedRoles                           bool                `json:"idp_managed_roles"`
+	IDPSSOManagedRoles                        bool                `json:"idp_sso_managed_roles"`
+	InvoiceBudgetAlerts                       bool                `json:"invoice_budget_alerts"`
+	InvoiceBudgetAmount                       InvoiceBudgetAmount `json:"invoice_budget_amount"`
+	SuggestedInvoiceBudgetAmount              InvoiceBudgetAmount `json:"suggested_invoice_budget_amount"`
+	CreatedAt                                 time.Time           `json:"created_at"`
+	UpdatedAt                                 time.Time           `json:"updated_at"`
+	RemainingFreeDatabases                    int                 `json:"free_databases_remaining"`
+	AllowInsightsAgent                        bool                `json:"allow_insights_agent"`
+	MultipleAdminsRequiredForDatabaseDeletion bool                `json:"multiple_admins_required_for_database_deletion"`
 }
 
 type organizationsResponse struct {
