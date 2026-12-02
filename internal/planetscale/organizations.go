@@ -24,6 +24,8 @@ type UpdateOrganizationRequest struct {
 	IDPSSOManagedRoles  *bool   `json:"idp_sso_managed_roles,omitempty"`
 	InvoiceBudgetAlerts *bool   `json:"invoice_budget_alerts,omitempty"`
 	InvoiceBudgetAmount *int64  `json:"invoice_budget_amount,omitempty"`
+
+	MultipleAdminsRequiredForDatabaseDeletion *bool `json:"multiple_admins_required_for_database_deletion,omitempty"`
 }
 
 func (r *UpdateOrganizationRequest) MarshalJSON() ([]byte, error) {
@@ -42,6 +44,9 @@ func (r *UpdateOrganizationRequest) MarshalJSON() ([]byte, error) {
 	}
 	if r.InvoiceBudgetAmount != nil {
 		body["invoice_budget_amount"] = *r.InvoiceBudgetAmount
+	}
+	if r.MultipleAdminsRequiredForDatabaseDeletion != nil {
+		body["multiple_admins_required_for_database_deletion"] = *r.MultipleAdminsRequiredForDatabaseDeletion
 	}
 	return json.Marshal(body)
 }
@@ -142,6 +147,8 @@ type Organization struct {
 	UpdatedAt                    time.Time           `json:"updated_at"`
 	RemainingFreeDatabases       int                 `json:"free_databases_remaining"`
 	AllowInsightsAgent           bool                `json:"allow_insights_agent"`
+
+	MultipleAdminsRequiredForDatabaseDeletion bool `json:"multiple_admins_required_for_database_deletion"`
 }
 
 type organizationsResponse struct {
