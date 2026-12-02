@@ -192,7 +192,6 @@ func TestOrganizations_UpdateMultipleAdminsRequiredForDatabaseDeletion(t *testin
 
 	org, err := client.Organizations.Update(context.Background(), &UpdateOrganizationRequest{
 		Organization: "my-cool-org",
-
 		MultipleAdminsRequiredForDatabaseDeletion: Pointer(true),
 	})
 	c.Assert(err, qt.IsNil)

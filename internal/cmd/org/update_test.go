@@ -185,7 +185,6 @@ func TestOrganization_UpdateCmdRequiresTwoAdminsForDatabaseDeletion(t *testing.T
 	c.Assert(svc.UpdateFnInvoked, qt.IsTrue)
 	c.Assert(buf.String(), qt.JSONEquals, &ps.Organization{
 		Name: "planetscale",
-
 		MultipleAdminsRequiredForDatabaseDeletion: true,
 	})
 }
