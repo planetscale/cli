@@ -19,7 +19,7 @@ This repository is public. Do not include internal or sensitive information in c
 
 ## Concepts
 
-PlanetScale is a serverless database platform for **MySQL** (via Vitess), **PostgreSQL**, and **Neki** (sharded Postgres). Resources are namespaced: an **organization** (org) owns **databases**, and each database contains **branches** — isolated copies of schema (and, for Postgres and Neki, data) that work like git branches. The default branch is typically `main` (production). Most commands target a database + branch and take `--org` to say which organization they belong to. Throughout this guide, `<org>`, `<database>`, and `<branch>` are placeholders for those names — pick a branch with `"ready": true` from `branch list`.
+PlanetScale is a serverless database platform for **MySQL** (via Vitess), **PostgreSQL**, and **Neki** (sharded Postgres). Resources are namespaced: an **organization** (org) owns **databases**, and each database contains **branches** — isolated database environments that work like git branches (Vitess/MySQL branches copy the schema; Postgres and Neki branches start empty unless created from a backup with `--restore` or `--restore-point`). The default branch is typically `main` (production). Most commands target a database + branch and take `--org` to say which organization they belong to. Throughout this guide, `<org>`, `<database>`, and `<branch>` are placeholders for those names — pick a branch with `"ready": true` from `branch list`.
 
 On Vitess/MySQL, schema changes ship via **deploy requests**: online, non-blocking migrations you review and then deploy.
 
