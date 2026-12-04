@@ -48,8 +48,8 @@ type Keyspace struct {
 	PendingResize bool   `header:"pending_resize" json:"resize_pending"`
 
 	ClusterSize string `header:"cluster_size" json:"cluster_name"`
-	CreatedAt   int64  `header:"created_at,timestamp(ms|utc|human)" json:"created_at"`
-	UpdatedAt   int64  `header:"updated_at,timestamp(ms|utc|human)" json:"updated_at"`
+	CreatedAt   int64  `header:"created_at,timestamp(ms|utc|RFC3339)" json:"created_at"`
+	UpdatedAt   int64  `header:"updated_at,timestamp(ms|utc|RFC3339)" json:"updated_at"`
 
 	orig *ps.Keyspace
 }

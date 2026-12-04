@@ -20,7 +20,7 @@ type AgentScheduleRow struct {
 	Day       string `header:"day" json:"day"`
 	Time      string `header:"time" json:"schedule_time"`
 	TimeZone  string `header:"time_zone" json:"time_zone"`
-	NextRunAt *int64 `header:"next_run_at,timestamp(ms|utc|human)" json:"next_run_at"`
+	NextRunAt *int64 `header:"next_run_at,timestamp(ms|utc|RFC3339)" json:"next_run_at"`
 }
 
 // AgentSchedulesCmd lists a branch's Insights Agent schedules.

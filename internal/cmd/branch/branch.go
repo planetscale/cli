@@ -96,8 +96,8 @@ type DatabaseBranch struct {
 	Production     bool   `header:"production" json:"production"`
 	SafeMigrations bool   `header:"safe migrations" json:"safe_migrations"`
 	Ready          bool   `header:"ready" json:"ready"`
-	CreatedAt      int64  `header:"created_at,timestamp(ms|utc|human)" json:"created_at"`
-	UpdatedAt      int64  `header:"updated_at,timestamp(ms|utc|human)" json:"updated_at"`
+	CreatedAt      int64  `header:"created_at,timestamp(ms|utc|RFC3339)" json:"created_at"`
+	UpdatedAt      int64  `header:"updated_at,timestamp(ms|utc|RFC3339)" json:"updated_at"`
 
 	orig *ps.DatabaseBranch
 }
@@ -144,8 +144,8 @@ type PostgresBranch struct {
 	Region       string `header:"region" json:"region"`
 	Production   bool   `header:"production" json:"production"`
 	Ready        bool   `header:"ready" json:"ready"`
-	CreatedAt    int64  `header:"created_at,timestamp(ms|utc|human)" json:"created_at"`
-	UpdatedAt    int64  `header:"updated_at,timestamp(ms|utc|human)" json:"updated_at"`
+	CreatedAt    int64  `header:"created_at,timestamp(ms|utc|RFC3339)" json:"created_at"`
+	UpdatedAt    int64  `header:"updated_at,timestamp(ms|utc|RFC3339)" json:"updated_at"`
 	orig         *ps.PostgresBranch
 }
 

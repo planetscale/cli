@@ -65,7 +65,7 @@ type DedicatedReadReplica struct {
 	Size      string `header:"size" json:"size"`
 	Replicas  int    `header:"replicas" json:"replicas"`
 	Ready     bool   `header:"ready" json:"ready"`
-	CreatedAt int64  `header:"created_at,timestamp(ms|utc|human)" json:"created_at"`
+	CreatedAt int64  `header:"created_at,timestamp(ms|utc|RFC3339)" json:"created_at"`
 
 	orig *ps.PostgresDedicatedReadReplica
 }

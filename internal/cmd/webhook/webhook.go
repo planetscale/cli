@@ -38,8 +38,8 @@ type Webhook struct {
 	AuthorizationHeaderConfigured bool   `header:"authorization header configured" json:"authorization_header_configured"`
 	Events                        string `header:"events" json:"events"`
 	Enabled                       bool   `header:"enabled" json:"enabled"`
-	CreatedAt                     int64  `header:"created_at,timestamp(ms|utc|human)" json:"created_at"`
-	UpdatedAt                     int64  `header:"updated_at,timestamp(ms|utc|human)" json:"updated_at"`
+	CreatedAt                     int64  `header:"created_at,timestamp(ms|utc|RFC3339)" json:"created_at"`
+	UpdatedAt                     int64  `header:"updated_at,timestamp(ms|utc|RFC3339)" json:"updated_at"`
 
 	orig *ps.Webhook
 }
@@ -78,8 +78,8 @@ type WebhookWithSecret struct {
 	AuthorizationHeaderConfigured bool   `header:"authorization header configured" json:"authorization_header_configured"`
 	Events                        string `header:"events" json:"events"`
 	Enabled                       bool   `header:"enabled" json:"enabled"`
-	CreatedAt                     int64  `header:"created_at,timestamp(ms|utc|human)" json:"created_at"`
-	UpdatedAt                     int64  `header:"updated_at,timestamp(ms|utc|human)" json:"updated_at"`
+	CreatedAt                     int64  `header:"created_at,timestamp(ms|utc|RFC3339)" json:"created_at"`
+	UpdatedAt                     int64  `header:"updated_at,timestamp(ms|utc|RFC3339)" json:"updated_at"`
 
 	orig *ps.Webhook
 }

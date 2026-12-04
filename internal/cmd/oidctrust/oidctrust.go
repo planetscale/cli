@@ -41,7 +41,7 @@ type OIDCTrust struct {
 	MaxTTL     int    `header:"max ttl" json:"max_ttl_seconds"`
 	Conditions string `header:"conditions" json:"conditions"`
 	Accesses   string `header:"accesses" json:"accesses"`
-	CreatedAt  int64  `header:"created_at,timestamp(ms|utc|human)" json:"created_at"`
+	CreatedAt  int64  `header:"created_at,timestamp(ms|utc|RFC3339)" json:"created_at"`
 
 	orig *ps.OIDCTrust
 }
