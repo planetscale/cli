@@ -15,6 +15,7 @@ import (
 	"sync"
 
 	"github.com/hashicorp/go-cleanhttp"
+	"github.com/planetscale/cli/internal/dpop"
 	"golang.org/x/oauth2"
 )
 
@@ -302,6 +303,17 @@ func WithAccessToken(token string) ClientOption {
 	}
 }
 
+// WithDPoPAccessToken configures a client with an access token bound to a DPoP key.
+func WithDPoPAccessToken(token string, key *dpop.Key) ClientOption {
+	return func(c *Client) error {
+		if token == "" {
+			return errors.New("missing access token")
+		}
+		c.client.Transport = NewDPoPTransport(c.client.Transport, token, key)
+		return nil
+	}
+}
+
 // WithServiceToken configures a client with the given PlanetScale Service Token
 func WithServiceToken(name, token string) ClientOption {
 	return func(c *Client) error {
@@ -357,7 +369,7 @@ func NewClient(opts ...ClientOption) (*Client, error) {
 	// net/http only strips Authorization from Request.Header on cross-host
 	// redirects, so without this policy a 3xx Location to another host would
 	// re-send credentials. Match the exact-host guard used by pscale api.
-	c.client.CheckRedirect = makeSameHostCheckRedirect(c.baseURL.Hostname())
+	c.client.CheckRedirect = SameHostCheckRedirect(c.baseURL.Hostname())
 
 	c.AuditLogs = &auditlogsService{client: c}
 	c.AuthAttemptExports = &authAttemptExportsService{client: c}
@@ -710,12 +722,37 @@ func (t *serviceTokenTransport) RoundTrip(req *http.Request) (*http.Response, er
 	return t.rt.RoundTrip(req)
 }
 
-// makeSameHostCheckRedirect refuses redirects whose hostname differs from the
+// NewDPoPTransport sends token with the DPoP scheme and a new proof on every request.
+func NewDPoPTransport(rt http.RoundTripper, token string, key *dpop.Key) http.RoundTripper {
+	if rt == nil {
+		rt = http.DefaultTransport
+	}
+	return &dpopTransport{rt: rt, token: token, key: key}
+}
+
+type dpopTransport struct {
+	rt    http.RoundTripper
+	token string
+	key   *dpop.Key
+}
+
+func (t *dpopTransport) RoundTrip(req *http.Request) (*http.Response, error) {
+	proof, err := t.key.Proof(req.Method, req.URL.String(), t.token)
+	if err != nil {
+		return nil, err
+	}
+	req = req.Clone(req.Context())
+	req.Header.Set("Authorization", "DPoP "+t.token)
+	req.Header.Set("DPoP", proof)
+	return t.rt.RoundTrip(req)
+}
+
+// SameHostCheckRedirect returns a CheckRedirect func that refuses redirects whose hostname differs from the
 // configured API host. Returning http.ErrUseLastResponse stops the credential-
 // bearing client before RoundTrip can attach Authorization to the new host.
 // Sibling subdomains (evil.example.com vs api.example.com) are treated as
 // different hosts.
-func makeSameHostCheckRedirect(apiHost string) func(req *http.Request, via []*http.Request) error {
+func SameHostCheckRedirect(apiHost string) func(req *http.Request, via []*http.Request) error {
 	apiHost = strings.ToLower(apiHost)
 	return func(req *http.Request, via []*http.Request) error {
 		if len(via) >= 10 {

@@ -11,6 +11,8 @@ import (
 	"sync/atomic"
 	"testing"
 	"time"
+
+	"github.com/planetscale/cli/internal/dpop"
 )
 
 const sampleListResponse = `{
@@ -1266,4 +1268,44 @@ func TestClient_TerminateConnectionRejectsMissingConnectionID(t *testing.T) {
 
 func ptrString(v string) *string {
 	return &v
+}
+
+func TestClient_DPoPSignsEachRedirectHop(t *testing.T) {
+	key, err := dpop.NewKey()
+	if err != nil {
+		t.Fatal(err)
+	}
+	var proofs []string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if got := r.Header.Get("Authorization"); got != "DPoP tok" {
+			t.Errorf("Authorization = %q, want DPoP tok", got)
+		}
+		proofs = append(proofs, r.Header.Get("DPoP"))
+		if !strings.HasSuffix(r.URL.Path, "/moved") {
+			http.Redirect(w, r, "/moved", http.StatusTemporaryRedirect)
+			return
+		}
+		w.WriteHeader(http.StatusNoContent)
+	}))
+	defer srv.Close()
+
+	c, err := NewClient(ClientConfig{
+		BaseURL:      srv.URL,
+		Organization: "org",
+		Database:     "db",
+		Branch:       "main",
+		AccessToken:  "tok",
+		DPoPKey:      key,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	resp, err := c.do(context.Background(), http.MethodGet, srv.URL+"/v1/x")
+	if err != nil {
+		t.Fatal(err)
+	}
+	resp.Body.Close()
+	if len(proofs) != 2 || proofs[0] == "" || proofs[0] == proofs[1] {
+		t.Fatalf("want a distinct proof on each of 2 hops, got %d", len(proofs))
+	}
 }

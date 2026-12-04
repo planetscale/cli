@@ -10,6 +10,7 @@ import (
 	"sync"
 
 	"github.com/99designs/keyring"
+	"github.com/planetscale/cli/internal/dpop"
 	ps "github.com/planetscale/cli/internal/planetscale"
 
 	"github.com/mitchellh/go-homedir"
@@ -24,6 +25,8 @@ const (
 	keyringKey        = "access-token"
 	keyringLabel      = "PlanetScale CLI Access Token"
 	tokenFileMode     = 0o600
+	dpopKeyringKey    = "dpop-key"
+	dpopKeyringLabel  = "PlanetScale CLI DPoP Key"
 )
 
 // Config is dynamically sourced from various files and environment variables.
@@ -35,7 +38,11 @@ type Config struct {
 	ServiceTokenID string
 	ServiceToken   string
 
+	// DPoPKey is set when the stored access token is bound to a DPoP key.
+	DPoPKey *dpop.Key
+
 	loadAccessToken func() (string, error)
+	loadDPoPKey     func() (*dpop.Key, error)
 
 	// Project Configuration
 	Database string
@@ -46,6 +53,7 @@ func New() *Config {
 	return &Config{
 		BaseURL:         ps.DefaultBaseURL,
 		loadAccessToken: sync.OnceValues(readAccessToken),
+		loadDPoPKey:     sync.OnceValues(readDPoPKey),
 	}
 }
 
@@ -68,7 +76,15 @@ func (c *Config) LoadStoredAccessToken() error {
 	if err != nil {
 		return err
 	}
+	var key *dpop.Key
+	if token != "" && c.loadDPoPKey != nil {
+		key, err = c.loadDPoPKey()
+		if err != nil {
+			return err
+		}
+	}
 	c.AccessToken = token
+	c.DPoPKey = key
 	return nil
 }
 
@@ -119,7 +135,11 @@ func (c *Config) NewClientFromConfig(clientOpts ...ps.ClientOption) (*ps.Client,
 		if err := c.LoadAccessToken(); err != nil {
 			return nil, err
 		}
-		opts = append(opts, ps.WithAccessToken(c.AccessToken))
+		if c.DPoPKey != nil {
+			opts = append(opts, ps.WithDPoPAccessToken(c.AccessToken, c.DPoPKey))
+		} else {
+			opts = append(opts, ps.WithAccessToken(c.AccessToken))
+		}
 	}
 	opts = append(opts, clientOpts...)
 
@@ -238,7 +258,25 @@ func migrateAccessToken(ring keyring.Keyring, accessToken []byte) (string, error
 	return string(accessToken), nil
 }
 
+// WriteAccessToken stores a bearer access token and removes any DPoP key left
+// from a previous login.
 func WriteAccessToken(accessToken string) error {
+	if err := writeAccessToken(accessToken); err != nil {
+		return err
+	}
+	return deleteDPoPKey()
+}
+
+// WriteDPoPAccessToken stores an access token together with the DPoP key it is
+// bound to.
+func WriteDPoPAccessToken(accessToken string, key *dpop.Key) error {
+	if err := writeAccessToken(accessToken); err != nil {
+		return err
+	}
+	return writeDPoPKey(key)
+}
+
+func writeAccessToken(accessToken string) error {
 	ring, err := openKeyring()
 
 	if errors.Is(err, keyring.ErrNoAvailImpl) {
@@ -252,7 +290,11 @@ func WriteAccessToken(accessToken string) error {
 	})
 }
 
+// DeleteAccessToken removes the stored access token and its DPoP key.
 func DeleteAccessToken() error {
+	if err := deleteDPoPKey(); err != nil {
+		return err
+	}
 	ring, err := openKeyring()
 
 	if errors.Is(err, keyring.ErrNoAvailImpl) {
@@ -370,11 +412,117 @@ func writeAccessTokenPath(accessToken string) error {
 		return err
 	}
 
-	tokenBytes := []byte(accessToken)
-	err = os.WriteFile(tokenPath, tokenBytes, tokenFileMode)
-	if err != nil {
+	if err := writePrivateFile(tokenPath, []byte(accessToken)); err != nil {
 		return fmt.Errorf("error writing token: %w", err)
 	}
 
+	return nil
+}
+
+// writePrivateFile writes data to path with tokenFileMode, tightening the
+// permissions of an existing file before any data is written to it.
+func writePrivateFile(path string, data []byte) error {
+	f, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_TRUNC, tokenFileMode)
+	if err != nil {
+		return err
+	}
+	if err := f.Chmod(tokenFileMode); err != nil {
+		f.Close()
+		return err
+	}
+	if _, err := f.Write(data); err != nil {
+		f.Close()
+		return err
+	}
+	return f.Close()
+}
+
+func dpopKeyPath() (string, error) {
+	dir, err := ConfigDir()
+	if err != nil {
+		return "", err
+	}
+	return filepath.Join(dir, dpopKeyringKey), nil
+}
+
+func writeDPoPKey(key *dpop.Key) error {
+	data, err := key.MarshalPEM()
+	if err != nil {
+		return err
+	}
+	ring, err := openKeyring()
+	if errors.Is(err, keyring.ErrNoAvailImpl) {
+		path, err := dpopKeyPath()
+		if err != nil {
+			return err
+		}
+		if err := os.MkdirAll(filepath.Dir(path), 0o771); err != nil {
+			return errors.New("error creating config directory")
+		}
+		if err := writePrivateFile(path, data); err != nil {
+			return fmt.Errorf("error writing DPoP key: %w", err)
+		}
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	return ring.Set(keyring.Item{
+		Key:   dpopKeyringKey,
+		Data:  data,
+		Label: dpopKeyringLabel,
+	})
+}
+
+// readDPoPKey returns the key the stored access token is bound to. When a
+// keyring is available but holds no key, it falls back to the key file so a
+// token migrated from disk to the keyring keeps its binding.
+func readDPoPKey() (*dpop.Key, error) {
+	ring, err := openKeyring()
+	if err != nil && !errors.Is(err, keyring.ErrNoAvailImpl) {
+		return nil, err
+	}
+	if err == nil {
+		item, err := ring.Get(dpopKeyringKey)
+		if err == nil {
+			return dpop.ParseKey(item.Data)
+		}
+		if !errors.Is(err, keyring.ErrKeyNotFound) {
+			return nil, err
+		}
+	}
+	path, err := dpopKeyPath()
+	if err != nil {
+		return nil, err
+	}
+	data, err := os.ReadFile(path)
+	if os.IsNotExist(err) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	return dpop.ParseKey(data)
+}
+
+// deleteDPoPKey removes the stored DPoP key from the keyring and the key file.
+func deleteDPoPKey() error {
+	path, err := dpopKeyPath()
+	if err != nil {
+		return err
+	}
+	if err := os.Remove(path); err != nil && !os.IsNotExist(err) {
+		return fmt.Errorf("error removing DPoP key file: %w", err)
+	}
+	ring, err := openKeyring()
+	if errors.Is(err, keyring.ErrNoAvailImpl) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	if err := ring.Remove(dpopKeyringKey); err != nil && !errors.Is(err, keyring.ErrKeyNotFound) {
+		return err
+	}
 	return nil
 }
