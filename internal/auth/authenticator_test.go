@@ -2,16 +2,20 @@ package auth
 
 import (
 	"context"
+	"encoding/base64"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 	"time"
 
 	"github.com/benbjohnson/clock"
 	"github.com/hashicorp/go-cleanhttp"
+	"github.com/planetscale/cli/internal/dpop"
 	"github.com/stretchr/testify/assert"
 )
 
@@ -119,7 +123,7 @@ func TestGetAccessTokenForDevice(t *testing.T) {
 	}{
 		{
 			desc:     "first try success",
-			tokenRes: `{"access_token": "some-token"}`,
+			tokenRes: `{"access_token": "some-token", "token_type": "DPoP"}`,
 		},
 		// TODO(mdlayher): additional test cases:
 		//   - successful token fetch after a single retry
@@ -138,6 +142,17 @@ func TestGetAccessTokenForDevice(t *testing.T) {
 				}
 
 				assert.Equal(t, testRequestTokenPayload, string(payload))
+
+				var claims struct{ HTM, HTU string }
+				parts := strings.Split(r.Header.Get("DPoP"), ".")
+				if len(parts) == 3 {
+					if b, err := base64.RawURLEncoding.DecodeString(parts[1]); err == nil {
+						_ = json.Unmarshal(b, &claims)
+					}
+				}
+				assert.Equal(t, http.MethodPost, claims.HTM)
+				assert.True(t, strings.HasSuffix(claims.HTU, "/oauth/token"), "unexpected htu %q", claims.HTU)
+
 				if _, err := io.WriteString(w, tt.tokenRes); err != nil {
 					panicf("failed to write response bytes: %v", err)
 				}
@@ -146,8 +161,13 @@ func TestGetAccessTokenForDevice(t *testing.T) {
 			srv := httptest.NewServer(mux)
 			defer srv.Close()
 
+			key, err := dpop.NewKey()
+			if err != nil {
+				t.Fatalf("error creating DPoP key: %v", err)
+			}
+
 			mockClock := clock.NewMock()
-			authenticator, err := New(cleanhttp.DefaultClient(), testClientID, testClientSecret, SetBaseURL(srv.URL), WithMockClock(mockClock))
+			authenticator, err := New(cleanhttp.DefaultClient(), testClientID, testClientSecret, SetBaseURL(srv.URL), WithMockClock(mockClock), WithDPoPKey(key))
 			if err != nil {
 				t.Fatalf("error creating client: %v", err)
 			}
@@ -164,9 +184,75 @@ func TestGetAccessTokenForDevice(t *testing.T) {
 				t.Fatalf("unexpected error getting access token: %v", err)
 			}
 
-			assert.Equal(t, testToken, got, "unexpected device token")
+			assert.Equal(t, testToken, got.AccessToken, "unexpected device token")
+			assert.Equal(t, "DPoP", got.TokenType)
 		})
 	}
+}
+
+func TestGetAccessTokenForDeviceRejectsEmptyToken(t *testing.T) {
+	mux := http.NewServeMux()
+	mux.HandleFunc("/oauth/token", func(w http.ResponseWriter, r *http.Request) {
+		_, _ = io.WriteString(w, `{"token_type": "DPoP"}`)
+	})
+	srv := httptest.NewServer(mux)
+	defer srv.Close()
+
+	authenticator, err := New(cleanhttp.DefaultClient(), testClientID, testClientSecret, SetBaseURL(srv.URL), WithMockClock(clock.NewMock()))
+	if err != nil {
+		t.Fatalf("error creating client: %v", err)
+	}
+
+	got, err := authenticator.GetAccessTokenForDevice(context.TODO(), DeviceVerification{
+		DeviceCode:    "deadbeef",
+		CheckInterval: 10 * time.Millisecond,
+	})
+	assert.Nil(t, got)
+	assert.ErrorContains(t, err, "did not include an access token")
+}
+
+func TestGetAccessTokenForDeviceSignsRedirect(t *testing.T) {
+	var htus []string
+	mux := http.NewServeMux()
+	mux.HandleFunc("/oauth/token", func(w http.ResponseWriter, r *http.Request) {
+		htus = append(htus, dpopHTU(r))
+		http.Redirect(w, r, "/oauth/v2/token", http.StatusPermanentRedirect)
+	})
+	mux.HandleFunc("/oauth/v2/token", func(w http.ResponseWriter, r *http.Request) {
+		htus = append(htus, dpopHTU(r))
+		_, _ = io.WriteString(w, `{"access_token": "some-token", "token_type": "DPoP"}`)
+	})
+	srv := httptest.NewServer(mux)
+	defer srv.Close()
+
+	key, err := dpop.NewKey()
+	if err != nil {
+		t.Fatalf("error creating DPoP key: %v", err)
+	}
+	authenticator, err := New(cleanhttp.DefaultClient(), testClientID, testClientSecret, SetBaseURL(srv.URL), WithMockClock(clock.NewMock()), WithDPoPKey(key))
+	if err != nil {
+		t.Fatalf("error creating client: %v", err)
+	}
+
+	_, err = authenticator.GetAccessTokenForDevice(context.TODO(), DeviceVerification{
+		DeviceCode:    "deadbeef",
+		CheckInterval: 10 * time.Millisecond,
+	})
+	if err != nil {
+		t.Fatalf("unexpected error getting access token: %v", err)
+	}
+	assert.Equal(t, []string{srv.URL + "/oauth/token", srv.URL + "/oauth/v2/token"}, htus)
+}
+
+func dpopHTU(r *http.Request) string {
+	var claims struct{ HTU string }
+	parts := strings.Split(r.Header.Get("DPoP"), ".")
+	if len(parts) == 3 {
+		if b, err := base64.RawURLEncoding.DecodeString(parts[1]); err == nil {
+			_ = json.Unmarshal(b, &claims)
+		}
+	}
+	return claims.HTU
 }
 
 func TestGetAccessTokenForDeviceTerminalErrors(t *testing.T) {
