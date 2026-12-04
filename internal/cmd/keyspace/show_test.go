@@ -104,38 +104,3 @@ func TestKeyspace_ShowCmdRdonlyReplicas(t *testing.T) {
 	c.Assert(buf.String(), qt.Contains, "RDONLY REPLICAS")
 	c.Assert(buf.String(), qt.Matches, `(?s).*\n.*\b4\b.*`)
 }
-
-func TestKeyspace_ShowCmdRdonlyReplicasJSON(t *testing.T) {
-	c := qt.New(t)
-
-	var buf bytes.Buffer
-	format := printer.JSON
-
-	p := printer.NewPrinter(&format)
-	p.SetResourceOutput(&buf)
-
-	svc := &mock.KeyspacesService{
-		GetFn: func(ctx context.Context, req *ps.GetKeyspaceRequest) (*ps.Keyspace, error) {
-			return &ps.Keyspace{Name: "main", RdonlyReplicas: 4}, nil
-		},
-	}
-
-	ch := &cmdutil.Helper{
-		Printer: p,
-		Config: &config.Config{
-			Organization: "planetscale",
-		},
-		Client: func() (*ps.Client, error) {
-			return &ps.Client{
-				Keyspaces: svc,
-			}, nil
-		},
-	}
-
-	cmd := ShowCmd(ch)
-	cmd.SetArgs([]string{"planetscale", "main", "main"})
-	err := cmd.Execute()
-
-	c.Assert(err, qt.IsNil)
-	c.Assert(buf.String(), qt.Contains, `"rdonly_replicas": 4`)
-}

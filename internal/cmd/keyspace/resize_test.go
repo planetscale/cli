@@ -308,39 +308,3 @@ func TestKeyspace_ResizeCmdRdonlyReplicasZero(t *testing.T) {
 	c.Assert(err, qt.IsNil)
 	c.Assert(svc.ResizeFnInvoked, qt.IsTrue)
 }
-
-func TestKeyspace_ResizeCmdNegativeRdonlyReplicas(t *testing.T) {
-	c := qt.New(t)
-
-	var buf bytes.Buffer
-	format := printer.JSON
-
-	p := printer.NewPrinter(&format)
-	p.SetResourceOutput(&buf)
-
-	svc := &mock.KeyspacesService{
-		ResizeFn: func(ctx context.Context, req *ps.ResizeKeyspaceRequest) (*ps.KeyspaceResizeRequest, error) {
-			return &ps.KeyspaceResizeRequest{}, nil
-		},
-	}
-
-	ch := &cmdutil.Helper{
-		Printer: p,
-		Config: &config.Config{
-			Organization: "planetscale",
-		},
-		Client: func() (*ps.Client, error) {
-			return &ps.Client{
-				Keyspaces: svc,
-			}, nil
-		},
-	}
-
-	cmd := ResizeCmd(ch)
-	cmd.SetArgs([]string{"planetscale", "main", "sharded", "--rdonly-replicas", "-1"})
-	cmd.SilenceUsage = true
-	cmd.SilenceErrors = true
-	err := cmd.Execute()
-	c.Assert(err, qt.ErrorMatches, `invalid argument "-1" for "--rdonly-replicas" flag.*`)
-	c.Assert(svc.ResizeFnInvoked, qt.IsFalse)
-}

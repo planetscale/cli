@@ -16,7 +16,7 @@ type Keyspace struct {
 	Sharded                          bool                              `json:"sharded"`
 	Replicas                         uint64                            `json:"replicas"`
 	ExtraReplicas                    uint64                            `json:"extra_replicas"`
-	RdonlyReplicas                   int                               `json:"rdonly_replicas"`
+	RdonlyReplicas                   uint64                            `json:"rdonly_replicas"`
 	ResizePending                    bool                              `json:"resize_pending"`
 	Resizing                         bool                              `json:"resizing"`
 	Ready                            bool                              `json:"ready"`

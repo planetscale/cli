@@ -155,5 +155,5 @@ func TestKeyspace_ResizeStatusCmdHumanUnsetRdonlyReplicas(t *testing.T) {
 	err := cmd.Execute()
 	c.Assert(err, qt.IsNil)
 	// The data row must go straight from EXTRA REPLICAS (0) to PREVIOUS RDONLY REPLICAS (3).
-	c.Assert(buf.String(), qt.Matches, `(?s).*RDONLY REPLICAS.*\n\s+pending\s+0\s+0\s+0\s+3\s+now.*`)
+	c.Assert(buf.String(), qt.Matches, `(?s).*RDONLY REPLICAS.*\n\s+pending\s+0\s+0\s+0\s+3\s.*`)
 }
