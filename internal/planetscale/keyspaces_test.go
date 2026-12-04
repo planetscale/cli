@@ -47,7 +47,7 @@ func TestKeyspaces_Get(t *testing.T) {
 
 	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(200)
-		out := `{"type":"Keyspace","id":"thisisanid","name":"planetscale","shards":2,"sharded":true,"created_at":"2022-01-14T15:39:28.394Z","updated_at":"2021-12-20T21:11:07.697Z"}`
+		out := `{"type":"Keyspace","id":"thisisanid","name":"planetscale","shards":2,"sharded":true,"rdonly_replicas":4,"created_at":"2022-01-14T15:39:28.394Z","updated_at":"2021-12-20T21:11:07.697Z"}`
 		_, err := w.Write([]byte(out))
 		c.Assert(err, qt.IsNil)
 	}))
@@ -70,6 +70,7 @@ func TestKeyspaces_Get(t *testing.T) {
 	c.Assert(keyspace.ID, qt.Equals, wantID)
 	c.Assert(keyspace.Sharded, qt.Equals, true)
 	c.Assert(keyspace.Shards, qt.Equals, 2)
+	c.Assert(keyspace.RdonlyReplicas, qt.Equals, uint64(4))
 }
 
 func TestKeyspaces_GetFull(t *testing.T) {
@@ -355,7 +356,7 @@ func TestKeyspaces_Resize(t *testing.T) {
 
 	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(200)
-		out := `{"id":"thisisanid","type":"KeyspaceResizeRequest","state":"pending","started_at":"2024-06-25T18:03:09.459Z","completed_at":"2024-06-25T18:04:06.228Z","created_at":"2024-06-25T18:03:09.439Z","updated_at":"2024-06-25T18:04:06.238Z","actor":{"id":"actorid","type":"User","display_name":"Test User"},"cluster_name":"PS_10","extra_replicas":1,"previous_cluster_name":"PS_10","replicas":3,"previous_replicas":5}`
+		out := `{"id":"thisisanid","type":"KeyspaceResizeRequest","state":"pending","started_at":"2024-06-25T18:03:09.459Z","completed_at":"2024-06-25T18:04:06.228Z","created_at":"2024-06-25T18:03:09.439Z","updated_at":"2024-06-25T18:04:06.238Z","actor":{"id":"actorid","type":"User","display_name":"Test User"},"cluster_name":"PS_10","extra_replicas":1,"previous_cluster_name":"PS_10","replicas":3,"previous_replicas":5,"rdonly_replicas":2,"previous_rdonly_replicas":null}`
 		_, err := w.Write([]byte(out))
 		c.Assert(err, qt.IsNil)
 		c.Assert(r.Method, qt.Equals, http.MethodPut)
@@ -387,6 +388,9 @@ func TestKeyspaces_Resize(t *testing.T) {
 	c.Assert(krr.PreviousReplicas, qt.Equals, uint(5))
 	c.Assert(krr.ClusterSize, qt.Equals, "PS_10")
 	c.Assert(krr.PreviousClusterSize, qt.Equals, "PS_10")
+	c.Assert(krr.RdonlyReplicas, qt.IsNotNil)
+	c.Assert(*krr.RdonlyReplicas, qt.Equals, uint(2))
+	c.Assert(krr.PreviousRdonlyReplicas, qt.IsNil)
 }
 
 func TestKeyspaces_CancelResize(t *testing.T) {
@@ -417,7 +421,7 @@ func TestKeyspaces_ResizeStatus(t *testing.T) {
 
 	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(200)
-		out := `{"type":"list","current_page":1,"next_page":null,"next_page_url":null,"prev_page":null,"prev_page_url":null,"data":[{"id":"thisisanid","type":"KeyspaceResizeRequest","state":"completed","started_at":"2024-06-25T18:03:09.459Z","completed_at":"2024-06-25T18:04:06.228Z","created_at":"2024-06-25T18:03:09.439Z","updated_at":"2024-06-25T18:04:06.238Z","actor":{"id":"thisisanid","type":"User","display_name":"Test User"},"cluster_name":"PS_10","extra_replicas":0,"previous_cluster_name":"PS_10","replicas":2,"previous_replicas":5}]}`
+		out := `{"type":"list","current_page":1,"next_page":null,"next_page_url":null,"prev_page":null,"prev_page_url":null,"data":[{"id":"thisisanid","type":"KeyspaceResizeRequest","state":"completed","started_at":"2024-06-25T18:03:09.459Z","completed_at":"2024-06-25T18:04:06.228Z","created_at":"2024-06-25T18:03:09.439Z","updated_at":"2024-06-25T18:04:06.238Z","actor":{"id":"thisisanid","type":"User","display_name":"Test User"},"cluster_name":"PS_10","extra_replicas":0,"previous_cluster_name":"PS_10","replicas":2,"previous_replicas":5,"rdonly_replicas":null,"previous_rdonly_replicas":3}]}`
 		_, err := w.Write([]byte(out))
 		c.Assert(err, qt.IsNil)
 		c.Assert(r.Method, qt.Equals, http.MethodGet)
@@ -444,6 +448,9 @@ func TestKeyspaces_ResizeStatus(t *testing.T) {
 	c.Assert(krr.PreviousReplicas, qt.Equals, uint(5))
 	c.Assert(krr.ClusterSize, qt.Equals, "PS_10")
 	c.Assert(krr.PreviousClusterSize, qt.Equals, "PS_10")
+	c.Assert(krr.RdonlyReplicas, qt.IsNil)
+	c.Assert(krr.PreviousRdonlyReplicas, qt.IsNotNil)
+	c.Assert(*krr.PreviousRdonlyReplicas, qt.Equals, uint(3))
 }
 
 func TestKeyspaces_ResizeStatusEmpty(t *testing.T) {

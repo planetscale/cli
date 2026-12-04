@@ -68,3 +68,63 @@ func TestKeyspace_ResizeStatusCmd(t *testing.T) {
 	c.Assert(svc.ResizeStatusFnInvoked, qt.IsTrue)
 	c.Assert(buf.String(), qt.JSONEquals, krr)
 }
+
+func TestKeyspace_ResizeStatusCmdHumanRdonlyReplicas(t *testing.T) {
+	three, one := uint(3), uint(1)
+
+	// Columns after STATE: previous replicas, replicas, extra replicas (all 0),
+	// then rdonly and previous rdonly. An unset count must stay blank, not 0.
+	tests := []struct {
+		name     string
+		rdonly   *uint
+		previous *uint
+		wantRow  string
+	}{
+		{name: "set", rdonly: &three, previous: &one, wantRow: `\s+pending\s+0\s+0\s+0\s+3\s+1\s`},
+		{name: "unset", rdonly: nil, previous: &three, wantRow: `\s+pending\s+0\s+0\s+0\s+3\s`},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			c := qt.New(t)
+
+			var buf bytes.Buffer
+			format := printer.Human
+
+			p := printer.NewPrinter(&format)
+			p.SetResourceOutput(&buf)
+
+			krr := &ps.KeyspaceResizeRequest{
+				ID:                     "wantid",
+				State:                  "pending",
+				RdonlyReplicas:         tt.rdonly,
+				PreviousRdonlyReplicas: tt.previous,
+				CreatedAt:              time.Now(),
+			}
+
+			svc := &mock.KeyspacesService{
+				ResizeStatusFn: func(ctx context.Context, req *ps.KeyspaceResizeStatusRequest) (*ps.KeyspaceResizeRequest, error) {
+					return krr, nil
+				},
+			}
+
+			ch := &cmdutil.Helper{
+				Printer: p,
+				Config: &config.Config{
+					Organization: "planetscale",
+				},
+				Client: func() (*ps.Client, error) {
+					return &ps.Client{
+						Keyspaces: svc,
+					}, nil
+				},
+			}
+
+			cmd := ResizeStatusCmd(ch)
+			cmd.SetArgs([]string{"planetscale", "main", "sharded"})
+			err := cmd.Execute()
+			c.Assert(err, qt.IsNil)
+			c.Assert(buf.String(), qt.Matches, `(?s).*RDONLY REPLICAS.*PREVIOUS RDONLY REPLICAS.*\n`+tt.wantRow+`.*`)
+		})
+	}
+}

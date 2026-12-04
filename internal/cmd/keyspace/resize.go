@@ -3,6 +3,7 @@ package keyspace
 import (
 	"encoding/json"
 	"fmt"
+	"strconv"
 
 	"github.com/planetscale/cli/internal/cmdutil"
 	ps "github.com/planetscale/cli/internal/planetscale"
@@ -21,6 +22,9 @@ type KeyspaceResizeRequest struct {
 	Replicas         uint `header:"replicas" json:"replicas"`
 	ExtraReplicas    uint `header:"extra_replicas" json:"extra_replicas"`
 
+	RdonlyReplicas         string `header:"rdonly_replicas" json:"rdonly_replicas"`
+	PreviousRdonlyReplicas string `header:"previous_rdonly_replicas" json:"previous_rdonly_replicas"`
+
 	CreatedAt   int64  `header:"created_at,timestamp(ms|utc|human)" json:"created_at"`
 	StartedAt   *int64 `header:"started_at,timestamp(ms|utc|human)" json:"started_at"`
 	CompletedAt *int64 `header:"completed_at,timestamp(ms|utc|human)" json:"completed_at"`
@@ -35,6 +39,7 @@ func ResizeCmd(ch *cmdutil.Helper) *cobra.Command {
 	var flags struct {
 		additionalReplicas int
 		clusterSize        string
+		rdonlyReplicas     uint
 	}
 
 	cmd := &cobra.Command{
@@ -58,6 +63,11 @@ func ResizeCmd(ch *cmdutil.Helper) *cobra.Command {
 			if cmd.Flags().Changed("cluster-size") {
 				size := flags.clusterSize
 				resizeReq.ClusterSize = &size
+			}
+
+			if cmd.Flags().Changed("rdonly-replicas") {
+				rdonlyReplicas := flags.rdonlyReplicas
+				resizeReq.RdonlyReplicas = &rdonlyReplicas
 			}
 
 			client, err := ch.Client()
@@ -91,6 +101,8 @@ func ResizeCmd(ch *cmdutil.Helper) *cobra.Command {
 	cmd.Flags().IntVar(&flags.additionalReplicas, "additional-replicas", 0, "number of additional replicas per shard. By default, each production cluster includes 2 replicas.")
 	cmd.Flags().StringVar(&flags.clusterSize, "cluster-size", "", "cluster size for the keyspace. Use `pscale size cluster list` to get a list of valid sizes.")
 
+	cmd.Flags().UintVar(&flags.rdonlyReplicas, "rdonly-replicas", 0, "number of rdonly replicas per shard in the primary region, for @rdonly traffic. Set to 0 to remove them. Adding them requires a production branch without read-only regions. Not available for external keyspaces.")
+
 	cmd.RegisterFlagCompletionFunc("cluster-size", func(cmd *cobra.Command, args []string, toComplete string) ([]cobra.Completion, cobra.ShellCompDirective) {
 		return cmdutil.BranchClusterSizesCompletionFunc(ch, cmd, args, toComplete)
 	})
@@ -103,16 +115,26 @@ func ResizeCmd(ch *cmdutil.Helper) *cobra.Command {
 
 func toKeyspaceResizeRequest(krr *ps.KeyspaceResizeRequest) *KeyspaceResizeRequest {
 	return &KeyspaceResizeRequest{
-		ID:            krr.ID,
-		State:         krr.State,
-		ClusterSize:   cmdutil.ToClusterSizeSlug(krr.ClusterSize),
-		Replicas:      krr.Replicas,
-		ExtraReplicas: krr.ExtraReplicas,
-		CreatedAt:     cmdutil.TimeToMilliseconds(krr.CreatedAt),
-		StartedAt:     printer.GetMillisecondsIfExists(krr.StartedAt),
-		CompletedAt:   printer.GetMillisecondsIfExists(krr.CompletedAt),
-		orig:          krr,
+		ID:                     krr.ID,
+		State:                  krr.State,
+		ClusterSize:            cmdutil.ToClusterSizeSlug(krr.ClusterSize),
+		Replicas:               krr.Replicas,
+		ExtraReplicas:          krr.ExtraReplicas,
+		RdonlyReplicas:         optionalCount(krr.RdonlyReplicas),
+		PreviousRdonlyReplicas: optionalCount(krr.PreviousRdonlyReplicas),
+		CreatedAt:              cmdutil.TimeToMilliseconds(krr.CreatedAt),
+		StartedAt:              printer.GetMillisecondsIfExists(krr.StartedAt),
+		CompletedAt:            printer.GetMillisecondsIfExists(krr.CompletedAt),
+		orig:                   krr,
 	}
+}
+
+// optionalCount keeps an unset count blank so it isn't mistaken for 0.
+func optionalCount(n *uint) string {
+	if n == nil {
+		return ""
+	}
+	return strconv.FormatUint(uint64(*n), 10)
 }
 
 func (k *KeyspaceResizeRequest) MarshalJSON() ([]byte, error) {
