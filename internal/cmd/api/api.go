@@ -15,6 +15,7 @@ import (
 
 	"github.com/MakeNowJust/heredoc"
 	"github.com/planetscale/cli/internal/cmdutil"
+	"github.com/planetscale/cli/internal/planetscale"
 	"github.com/spf13/cobra"
 	"golang.org/x/oauth2"
 )
@@ -162,7 +163,12 @@ func ApiCmd(ch *cmdutil.Helper, userAgent string, defaultHeaders map[string]stri
 			return err
 		}
 		var cl *http.Client
-		if ch.Config.AccessToken != "" {
+		if ch.Config.DPoPKey != nil {
+			cl = &http.Client{
+				Transport:     planetscale.NewDPoPTransport(nil, ch.Config.AccessToken, ch.Config.DPoPKey),
+				CheckRedirect: redirectCheck,
+			}
+		} else if ch.Config.AccessToken != "" {
 			// Create a transport chain that uses OAuth2 token but honors our redirect policy
 			tok := &oauth2.Token{AccessToken: ch.Config.AccessToken}
 			cl = oauth2.NewClient(ctx, oauth2.StaticTokenSource(tok))
