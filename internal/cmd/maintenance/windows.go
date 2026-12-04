@@ -65,10 +65,10 @@ func WindowsCmd(ch *cmdutil.Helper) *cobra.Command {
 // MaintenanceWindow is the human/JSON/CSV view of a maintenance window.
 type MaintenanceWindow struct {
 	ID         string `header:"id" json:"id"`
-	StartedAt  *int64 `header:"started_at,timestamp(ms|utc|human)" json:"started_at"`
-	FinishedAt *int64 `header:"finished_at,timestamp(ms|utc|human)" json:"finished_at"`
-	CreatedAt  int64  `header:"created_at,timestamp(ms|utc|human)" json:"created_at"`
-	UpdatedAt  int64  `header:"updated_at,timestamp(ms|utc|human)" json:"updated_at"`
+	StartedAt  *int64 `header:"started_at,timestamp(ms|utc|RFC3339)" json:"started_at"`
+	FinishedAt *int64 `header:"finished_at,timestamp(ms|utc|RFC3339)" json:"finished_at"`
+	CreatedAt  int64  `header:"created_at,timestamp(ms|utc|RFC3339)" json:"created_at"`
+	UpdatedAt  int64  `header:"updated_at,timestamp(ms|utc|RFC3339)" json:"updated_at"`
 
 	orig *ps.MaintenanceWindow
 }
