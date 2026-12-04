@@ -55,11 +55,11 @@ type ServiceToken struct {
 	ID                   string `header:"id" json:"id"`
 	Name                 string `header:"name" json:"name"`
 	CIDRs                string `header:"cidrs"`
-	LastUsedAt           int64  `header:"last_used_at,timestamp(ms|utc|human)" json:"last_used_at"`
+	LastUsedAt           int64  `header:"last_used_at,timestamp(ms|utc|RFC3339)" json:"last_used_at"`
 	LastUsedIP           string `header:"last_used_ip" json:"last_used_ip"`
 	LastUsedOrganization string `header:"last_used_organization" json:"last_used_organization"`
-	ExpiresAt            int64  `header:"expires_at,timestamp(ms|utc|human)" json:"expires_at"`
-	CreatedAt            int64  `header:"created_at,timestamp(ms|utc|human)" json:"created_at"`
+	ExpiresAt            int64  `header:"expires_at,timestamp(ms|utc|RFC3339)" json:"expires_at"`
+	CreatedAt            int64  `header:"created_at,timestamp(ms|utc|RFC3339)" json:"created_at"`
 
 	orig *ps.ServiceToken
 }
@@ -116,11 +116,11 @@ type ServiceTokenDetails struct {
 	ID                   string `header:"id"`
 	Name                 string `header:"name"`
 	CIDRs                string `header:"cidrs"`
-	LastUsedAt           int64  `header:"last_used_at,timestamp(ms|utc|human)"`
+	LastUsedAt           int64  `header:"last_used_at,timestamp(ms|utc|RFC3339)"`
 	LastUsedIP           string `header:"last_used_ip"`
 	LastUsedOrganization string `header:"last_used_organization"`
-	ExpiresAt            int64  `header:"expires_at,timestamp(ms|utc|human)"`
-	CreatedAt            int64  `header:"created_at,timestamp(ms|utc|human)"`
+	ExpiresAt            int64  `header:"expires_at,timestamp(ms|utc|RFC3339)"`
+	CreatedAt            int64  `header:"created_at,timestamp(ms|utc|RFC3339)"`
 
 	orig *ps.ServiceToken
 }
@@ -169,8 +169,8 @@ type ServiceTokenWithSecret struct {
 	Name      string `header:"name" json:"name"`
 	CIDRs     string `header:"cidrs"`
 	Token     string `header:"token" json:"token"`
-	ExpiresAt int64  `header:"expires_at,timestamp(ms|utc|human)" json:"expires_at"`
-	CreatedAt int64  `header:"created_at,timestamp(ms|utc|human)" json:"created_at"`
+	ExpiresAt int64  `header:"expires_at,timestamp(ms|utc|RFC3339)" json:"expires_at"`
+	CreatedAt int64  `header:"created_at,timestamp(ms|utc|RFC3339)" json:"created_at"`
 
 	orig *ps.ServiceToken
 }
