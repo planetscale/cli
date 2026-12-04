@@ -91,7 +91,12 @@ func (k *Key) Proof(method, rawURL, accessToken string) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	u.RawQuery, u.Fragment, u.ForceQuery = "", "", false
+	// htu is the HTTP target URI (RFC 9110 section 7.1): no userinfo, query,
+	// or fragment, and an empty path is sent as "/".
+	u.User, u.RawQuery, u.Fragment, u.ForceQuery = nil, "", "", false
+	if u.Path == "" {
+		u.Path, u.RawPath = "/", ""
+	}
 
 	jti := make([]byte, 16)
 	if _, err := rand.Read(jti); err != nil {

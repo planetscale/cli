@@ -65,6 +65,26 @@ func TestProof(t *testing.T) {
 	c.Assert(hasATH, qt.IsFalse)
 }
 
+func TestProofHTU(t *testing.T) {
+	k, err := NewKey()
+	qt.Assert(t, err, qt.IsNil)
+
+	for _, tt := range []struct{ in, want string }{
+		{"https://api.planetscale.com", "https://api.planetscale.com/"},
+		{"https://api.planetscale.com?x=1", "https://api.planetscale.com/"},
+		{"https://user:pass@api.planetscale.com/v1", "https://api.planetscale.com/v1"},
+		{"https://api.planetscale.com/v1/a%2Fb?x", "https://api.planetscale.com/v1/a%2Fb"},
+	} {
+		t.Run(tt.in, func(t *testing.T) {
+			c := qt.New(t)
+			proof, err := k.Proof("GET", tt.in, "")
+			c.Assert(err, qt.IsNil)
+			_, p, _, _ := decode(c, proof)
+			c.Assert(p["htu"], qt.Equals, tt.want)
+		})
+	}
+}
+
 func TestParseKeyRoundTrip(t *testing.T) {
 	c := qt.New(t)
 	k, err := NewKey()
