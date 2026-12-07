@@ -23,6 +23,7 @@ func WebhookCmd(ch *cmdutil.Helper) *cobra.Command {
 
 	cmd.AddCommand(CreateCmd(ch))
 	cmd.AddCommand(DeleteCmd(ch))
+	cmd.AddCommand(EventTypesCmd(ch))
 	cmd.AddCommand(ListCmd(ch))
 	cmd.AddCommand(ShowCmd(ch))
 	cmd.AddCommand(TestCmd(ch))
