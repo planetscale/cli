@@ -57,6 +57,7 @@ func buildSQLiteFromDump(ctx context.Context, dumpPath, sqlitePath string) error
 	}
 
 	if err := loadSQLiteDumpChunked(ctx, sqlite3, dumpPath, sqlitePath, defaultSQLiteChunkBytes); err != nil {
+		_ = os.RemoveAll(sqlitePath)
 		return err
 	}
 	return writeSQLiteSourceMeta(dumpPath, sqlitePath)
@@ -155,8 +156,19 @@ func loadSQLiteDumpChunked(ctx context.Context, sqlite3, dumpPath, sqlitePath st
 		}
 		chunkFile = nil
 
+		// Each chunk is a new sqlite3 process. sqlite3 .dump wraps the whole
+		// file in BEGIN TRANSACTION ... COMMIT, so a chunk that opens a
+		// transaction and then exits rolls back on exit 0. Wrap every chunk
+		// ourselves after stripping dump-level txn control.
 		readPath := strings.ReplaceAll(chunkPath, "'", "''")
-		cmd := execabs.CommandContext(ctx, sqlite3, sqliteCLIArgs(sqlitePath, fmt.Sprintf(".read %s", readPath))...)
+		cmd := execabs.CommandContext(ctx, sqlite3, sqliteCLIArgs(
+			sqlitePath,
+			".bail on",
+			"PRAGMA foreign_keys=OFF;",
+			"BEGIN TRANSACTION;",
+			fmt.Sprintf(".read %s", readPath),
+			"COMMIT;",
+		)...)
 		var stderr bytes.Buffer
 		cmd.Stdout = io.Discard
 		cmd.Stderr = &stderr
@@ -189,6 +201,12 @@ func loadSQLiteDumpChunked(ctx context.Context, sqlite3, dumpPath, sqlitePath st
 		if len(line) > 0 {
 			lineNo++
 			totalLines++
+			switch dumpTxnControl(line) {
+			case "ROLLBACK":
+				return fmt.Errorf("sqlite dump contains ROLLBACK (line %d): the export was produced from a database that encountered errors; re-export a consistent dump and retry", lineNo)
+			case "BEGIN", "COMMIT":
+				continue
+			}
 			if chunkFile == nil {
 				if err := startChunk(); err != nil {
 					return err
@@ -240,7 +258,71 @@ func lineEndsSQLStatement(line []byte) bool {
 }
 
 func sqlEndsWithSemicolon(s string) bool {
+	end := sqlSemicolonIndex(s)
+	if end < 0 {
+		return false
+	}
+	rest := strings.TrimSpace(s[end+1:])
+	return rest == "" || strings.HasPrefix(rest, "--")
+}
+
+// dumpTxnControl reports dump-level transaction statements that must not be
+// executed across chunked sqlite3 processes. Values are "BEGIN", "COMMIT",
+// "ROLLBACK", or "". Quote-aware: INSERT values that merely contain these
+// words are ignored. END is not treated as COMMIT so CREATE TRIGGER bodies
+// are left intact.
+func dumpTxnControl(line []byte) string {
+	s := strings.TrimSpace(string(line))
+	if s == "" || strings.HasPrefix(s, "--") {
+		return ""
+	}
+	end := sqlSemicolonIndex(s)
+	if end < 0 {
+		return ""
+	}
+	rest := strings.TrimSpace(s[end+1:])
+	if rest != "" && !strings.HasPrefix(rest, "--") {
+		return ""
+	}
+	return txnControlKind(strings.TrimSpace(s[:end]))
+}
+
+func txnControlKind(stmt string) string {
+	fields := strings.Fields(strings.ToUpper(stmt))
+	if len(fields) == 0 {
+		return ""
+	}
+	switch fields[0] {
+	case "BEGIN":
+		for _, f := range fields[1:] {
+			switch f {
+			case "DEFERRED", "IMMEDIATE", "EXCLUSIVE", "TRANSACTION":
+			default:
+				return ""
+			}
+		}
+		return "BEGIN"
+	case "COMMIT":
+		if len(fields) == 1 || (len(fields) == 2 && fields[1] == "TRANSACTION") {
+			return "COMMIT"
+		}
+		return ""
+	case "ROLLBACK":
+		if len(fields) >= 2 && fields[1] == "TO" {
+			return ""
+		}
+		if len(fields) == 1 || (len(fields) == 2 && fields[1] == "TRANSACTION") {
+			return "ROLLBACK"
+		}
+		return ""
+	}
+	return ""
+}
+
+// sqlSemicolonIndex returns the last semicolon outside quotes and comments, or -1.
+func sqlSemicolonIndex(s string) int {
 	inSingle := false
+	end := -1
 	for i := 0; i < len(s); i++ {
 		c := s[i]
 		if c == '\'' {
@@ -251,9 +333,12 @@ func sqlEndsWithSemicolon(s string) bool {
 			inSingle = !inSingle
 			continue
 		}
-		if c == ';' && !inSingle && strings.TrimSpace(s[i+1:]) == "" {
-			return true
+		if !inSingle && c == '-' && i+1 < len(s) && s[i+1] == '-' {
+			break
+		}
+		if c == ';' && !inSingle {
+			end = i
 		}
 	}
-	return false
+	return end
 }

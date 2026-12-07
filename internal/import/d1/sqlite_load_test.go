@@ -181,6 +181,9 @@ func TestSQLStatementBoundary(t *testing.T) {
 		{"INSERT INTO t VALUES('a;b\n", false},
 		{"-- comment only\n", false},
 		{"PRAGMA defer_foreign_keys=TRUE;\n", true},
+		{"ROLLBACK; -- due to errors\n", true},
+		{"INSERT INTO t VALUES(1); -- comment\n", true},
+		{"INSERT INTO t VALUES('--');\n", true},
 	}
 	for _, tc := range tests {
 		if got := lineEndsSQLStatement([]byte(tc.line)); got != tc.want {
@@ -189,37 +192,105 @@ func TestSQLStatementBoundary(t *testing.T) {
 	}
 }
 
-func TestLoadSQLiteDumpChunked(t *testing.T) {
-	requireSQLite3(t)
+func TestDumpTxnControl(t *testing.T) {
+	tests := []struct {
+		line string
+		want string
+	}{
+		{"BEGIN TRANSACTION;\n", "BEGIN"},
+		{"BEGIN;\n", "BEGIN"},
+		{"BEGIN DEFERRED TRANSACTION;\n", "BEGIN"},
+		{"COMMIT;\n", "COMMIT"},
+		{"COMMIT TRANSACTION;\n", "COMMIT"},
+		{"ROLLBACK; -- due to errors\n", "ROLLBACK"},
+		{"ROLLBACK TRANSACTION;\n", "ROLLBACK"},
+		{"ROLLBACK TO SAVEPOINT x;\n", ""},
+		{"END;\n", ""},
+		{"INSERT INTO t VALUES('BEGIN TRANSACTION;');\n", ""},
+		{"INSERT INTO t VALUES('ROLLBACK; -- due to errors');\n", ""},
+		{"-- BEGIN TRANSACTION;\n", ""},
+		{"CREATE TRIGGER x AFTER INSERT ON t BEGIN INSERT INTO y VALUES(1); END;\n", ""},
+	}
+	for _, tc := range tests {
+		if got := dumpTxnControl([]byte(tc.line)); got != tc.want {
+			t.Fatalf("dumpTxnControl(%q) = %q, want %q", tc.line, got, tc.want)
+		}
+	}
+}
 
-	dir := t.TempDir()
-	dumpPath := filepath.Join(dir, "multi.sql")
-	sqlitePath := filepath.Join(dir, "multi.sqlite")
-
+func sqliteInsertDump(n int) string {
 	var b strings.Builder
 	b.WriteString("PRAGMA defer_foreign_keys=TRUE;\n")
 	b.WriteString("CREATE TABLE t (id INTEGER PRIMARY KEY, v TEXT);\n")
-	for i := 0; i < 200; i++ {
+	for i := 0; i < n; i++ {
 		fmt.Fprintf(&b, "INSERT INTO t (id, v) VALUES(%d,'row');\n", i)
 	}
-	if err := os.WriteFile(dumpPath, []byte(b.String()), 0o600); err != nil {
-		t.Fatal(err)
+	return b.String()
+}
+
+func TestLoadSQLiteDumpChunked(t *testing.T) {
+	requireSQLite3(t)
+
+	body := sqliteInsertDump(200)
+	wrapped := "PRAGMA foreign_keys=OFF;\nBEGIN TRANSACTION;\n" + body +
+		"INSERT INTO t (id, v) VALUES(200,'BEGIN TRANSACTION;');\n" +
+		"INSERT INTO t (id, v) VALUES(201,'COMMIT;');\n" +
+		"INSERT INTO t (id, v) VALUES(202,'ROLLBACK; -- due to errors');\n" +
+		"COMMIT;\n"
+
+	tests := []struct {
+		name     string
+		dump     string
+		wantErr  string
+		wantRows int64
+	}{
+		{name: "unwrapped", dump: body, wantRows: 200},
+		{name: "begin commit wrapped", dump: wrapped, wantRows: 203},
+		{
+			name:    "rollback one chunk",
+			dump:    "BEGIN TRANSACTION;\n" + sqliteInsertDump(2) + "ROLLBACK; -- due to errors\n",
+			wantErr: "ROLLBACK",
+		},
+		{
+			name:    "rollback multi chunk",
+			dump:    "BEGIN TRANSACTION;\n" + body + "ROLLBACK; -- due to errors\n",
+			wantErr: "ROLLBACK",
+		},
 	}
 
-	sqlite3, err := FindSQLite3()
-	if err != nil {
-		t.Fatal(err)
-	}
-	// Force many small chunks to exercise batching.
-	if err := loadSQLiteDumpChunked(context.Background(), sqlite3, dumpPath, sqlitePath, 256); err != nil {
-		t.Fatalf("loadSQLiteDumpChunked: %v", err)
-	}
-
-	counts, err := CountSQLiteRows(context.Background(), sqlitePath, []string{"t"})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if counts["t"] != 200 {
-		t.Fatalf("expected 200 rows, got %d", counts["t"])
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			dir := t.TempDir()
+			dumpPath := filepath.Join(dir, "dump.sql")
+			sqlitePath := filepath.Join(dir, "load.sqlite")
+			if err := os.WriteFile(dumpPath, []byte(tc.dump), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			sqlite3, err := FindSQLite3()
+			if err != nil {
+				t.Fatal(err)
+			}
+			// Small chunks force splits that used to roll back BEGIN TRANSACTION.
+			err = loadSQLiteDumpChunked(context.Background(), sqlite3, dumpPath, sqlitePath, 256)
+			if tc.wantErr != "" {
+				if err == nil {
+					t.Fatal("expected error")
+				}
+				if !strings.Contains(err.Error(), tc.wantErr) {
+					t.Fatalf("error %q, want substring %q", err, tc.wantErr)
+				}
+				return
+			}
+			if err != nil {
+				t.Fatalf("loadSQLiteDumpChunked: %v", err)
+			}
+			counts, err := CountSQLiteRows(context.Background(), sqlitePath, []string{"t"})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if counts["t"] != tc.wantRows {
+				t.Fatalf("expected %d rows, got %d", tc.wantRows, counts["t"])
+			}
+		})
 	}
 }
