@@ -18,6 +18,8 @@ type WebhooksService interface {
 	Update(context.Context, *UpdateWebhookRequest) (*Webhook, error)
 	Delete(context.Context, *DeleteWebhookRequest) error
 	Test(context.Context, *TestWebhookRequest) error
+	ListEventTypes(context.Context, *ListWebhookEventTypesRequest) ([]*WebhookEventType, error)
+	ListOrganizationEventTypes(context.Context, *ListOrganizationWebhookEventTypesRequest) ([]*WebhookEventType, error)
 }
 
 type webhooksResponse struct {
@@ -85,6 +87,24 @@ type TestWebhookRequest struct {
 	Organization string `json:"-"`
 	Database     string `json:"-"`
 	ID           string `json:"-"`
+}
+
+// WebhookEventType is an event a webhook can subscribe to.
+type WebhookEventType struct {
+	Name          string   `json:"name"`
+	Description   string   `json:"description"`
+	DatabaseKinds []string `json:"database_kinds,omitempty"`
+}
+
+// ListWebhookEventTypesRequest is the request for listing event types a database supports.
+type ListWebhookEventTypesRequest struct {
+	Organization string `json:"-"`
+	Database     string `json:"-"`
+}
+
+// ListOrganizationWebhookEventTypesRequest is the request for listing event types available in an organization.
+type ListOrganizationWebhookEventTypesRequest struct {
+	Organization string `json:"-"`
 }
 
 type webhooksService struct {
@@ -167,6 +187,34 @@ func (w *webhooksService) Test(ctx context.Context, testReq *TestWebhookRequest)
 	return w.client.do(ctx, req, nil)
 }
 
+func (w *webhooksService) ListEventTypes(ctx context.Context, listReq *ListWebhookEventTypesRequest) ([]*WebhookEventType, error) {
+	req, err := w.client.newRequest(http.MethodGet, webhookEventTypesAPIPath(listReq.Organization, listReq.Database), nil)
+	if err != nil {
+		return nil, err
+	}
+
+	eventTypes := []*WebhookEventType{}
+	if err := w.client.do(ctx, req, &eventTypes); err != nil {
+		return nil, err
+	}
+
+	return eventTypes, nil
+}
+
+func (w *webhooksService) ListOrganizationEventTypes(ctx context.Context, listReq *ListOrganizationWebhookEventTypesRequest) ([]*WebhookEventType, error) {
+	req, err := w.client.newRequest(http.MethodGet, organizationWebhookEventTypesAPIPath(listReq.Organization), nil)
+	if err != nil {
+		return nil, err
+	}
+
+	eventTypes := []*WebhookEventType{}
+	if err := w.client.do(ctx, req, &eventTypes); err != nil {
+		return nil, err
+	}
+
+	return eventTypes, nil
+}
+
 func webhooksAPIPath(org, db string) string {
 	return path.Join("v1/organizations", org, "databases", db, "webhooks")
 }
@@ -177,4 +225,12 @@ func webhookAPIPath(org, db, id string) string {
 
 func webhookTestAPIPath(org, db, id string) string {
 	return path.Join(webhookAPIPath(org, db, id), "test")
+}
+
+func webhookEventTypesAPIPath(org, db string) string {
+	return path.Join(webhooksAPIPath(org, db), "event-types")
+}
+
+func organizationWebhookEventTypesAPIPath(org string) string {
+	return path.Join("v1/organizations", org, "webhooks", "event-types")
 }

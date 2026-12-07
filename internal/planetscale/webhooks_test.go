@@ -324,3 +324,80 @@ func TestWebhooks_Test(t *testing.T) {
 
 	c.Assert(err, qt.IsNil)
 }
+
+func TestWebhooks_ListEventTypes(t *testing.T) {
+	c := qt.New(t)
+
+	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(200)
+		c.Assert(r.Method, qt.Equals, http.MethodGet)
+		c.Assert(r.URL.String(), qt.Equals, "/v1/organizations/my-org/databases/planetscale-go-test-db/webhooks/event-types")
+
+		out := `[
+			{"name": "branch.ready", "description": "A branch is ready to use."},
+			{"name": "backup.succeeded", "description": "A backup completed successfully."}
+		]`
+		_, err := w.Write([]byte(out))
+		c.Assert(err, qt.IsNil)
+	}))
+
+	client, err := NewClient(WithBaseURL(ts.URL))
+	c.Assert(err, qt.IsNil)
+
+	eventTypes, err := client.Webhooks.ListEventTypes(context.Background(), &ListWebhookEventTypesRequest{
+		Organization: testOrg,
+		Database:     testDatabase,
+	})
+
+	c.Assert(err, qt.IsNil)
+	c.Assert(eventTypes, qt.DeepEquals, []*WebhookEventType{
+		{Name: "branch.ready", Description: "A branch is ready to use."},
+		{Name: "backup.succeeded", Description: "A backup completed successfully."},
+	})
+}
+
+func TestWebhooks_ListOrganizationEventTypes(t *testing.T) {
+	c := qt.New(t)
+
+	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(200)
+		c.Assert(r.Method, qt.Equals, http.MethodGet)
+		c.Assert(r.URL.String(), qt.Equals, "/v1/organizations/my-org/webhooks/event-types")
+
+		out := `[
+			{
+				"name": "branch.ready",
+				"description": "A branch is ready to use.",
+				"database_kinds": ["mysql", "postgresql"]
+			},
+			{
+				"name": "deploy_request.opened",
+				"description": "A deploy request has been opened.",
+				"database_kinds": ["mysql"]
+			}
+		]`
+		_, err := w.Write([]byte(out))
+		c.Assert(err, qt.IsNil)
+	}))
+
+	client, err := NewClient(WithBaseURL(ts.URL))
+	c.Assert(err, qt.IsNil)
+
+	eventTypes, err := client.Webhooks.ListOrganizationEventTypes(context.Background(), &ListOrganizationWebhookEventTypesRequest{
+		Organization: testOrg,
+	})
+
+	c.Assert(err, qt.IsNil)
+	c.Assert(eventTypes, qt.DeepEquals, []*WebhookEventType{
+		{
+			Name:          "branch.ready",
+			Description:   "A branch is ready to use.",
+			DatabaseKinds: []string{"mysql", "postgresql"},
+		},
+		{
+			Name:          "deploy_request.opened",
+			Description:   "A deploy request has been opened.",
+			DatabaseKinds: []string{"mysql"},
+		},
+	})
+}
