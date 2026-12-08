@@ -273,6 +273,9 @@ func TestMoveTablesCreateAllCellsOmitsCells(t *testing.T) {
 	c.Assert(create.Flags().Lookup("cells").Usage, qt.Contains, "Restrict source tablet selection")
 	c.Assert(create.Flags().Lookup("cells").Usage, qt.Contains, "When omitted, all cells are used")
 	c.Assert(create.Flags().Lookup("all-cells").Usage, qt.Contains, "all cells")
+	c.Assert(create.Flags().Lookup("sharded-auto-increment-handling").Usage, qt.Contains, "--initialize-target-sequences")
+	c.Assert(create.Flags().Lookup("global-keyspace").Usage, qt.Contains, "--initialize-target-sequences")
+	c.Assert(MoveTablesSwitchTrafficCmd(ch).Flags().Lookup("initialize-target-sequences").Usage, qt.Contains, "No-op when none are defined")
 
 	cmd := MoveTablesCmd(ch)
 	cmd.SetArgs([]string{"create", db, branch,
@@ -942,8 +945,8 @@ func TestMoveTablesStatusAddsNextSteps(t *testing.T) {
 		"table_copy_state": map[string]any{},
 		"traffic_state":    "All Reads Switched. Writes Not Switched",
 		"next_steps": []any{map[string]any{
-			"command": "pscale branch vtctld move-tables switch-traffic my-db my-branch --org my-org --workflow my-workflow --target-keyspace target-ks --tablet-types PRIMARY --format json",
-			"reason":  "Switch primary traffic after validating replica traffic",
+			"command": "pscale branch vtctld move-tables switch-traffic my-db my-branch --org my-org --workflow my-workflow --target-keyspace target-ks --tablet-types PRIMARY --initialize-target-sequences --format json",
+			"reason":  "Switch primary traffic after validating replica traffic; --initialize-target-sequences advances target VSchema sequences past existing IDs and is a no-op when none are defined",
 		}},
 	})
 }

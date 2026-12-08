@@ -178,8 +178,8 @@ func moveTablesSwitchReadsStep(org, database, branch, workflow, targetKeyspace, 
 
 func moveTablesSwitchPrimaryStep(org, database, branch, workflow, targetKeyspace string) workflowNextStep {
 	return workflowNextStep{
-		Command: moveTablesCommand(org, "switch-traffic", database, branch, workflow, targetKeyspace, "--tablet-types", "PRIMARY"),
-		Reason:  "Switch primary traffic after validating replica traffic",
+		Command: moveTablesCommand(org, "switch-traffic", database, branch, workflow, targetKeyspace, "--tablet-types", "PRIMARY", "--initialize-target-sequences"),
+		Reason:  "Switch primary traffic after validating replica traffic; --initialize-target-sequences advances target VSchema sequences past existing IDs and is a no-op when none are defined",
 	}
 }
 
