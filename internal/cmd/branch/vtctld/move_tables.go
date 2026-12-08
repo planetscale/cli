@@ -138,8 +138,8 @@ func MoveTablesCreateCmd(ch *cmdutil.Helper) *cobra.Command {
 	cmd.Flags().BoolVar(&flags.stopAfterCopy, "stop-after-copy", false, "Stop the workflow after the copy phase")
 	cmd.Flags().BoolVar(&flags.deferSecondaryKeys, "defer-secondary-keys", true, "Defer secondary keys during the copy phase")
 	cmd.Flags().StringVar(&flags.onDDL, "on-ddl", "", "DDL handling strategy (IGNORE, STOP, EXEC, EXEC_IGNORE)")
-	cmd.Flags().StringVar(&flags.shardedAutoIncrementHandling, "sharded-auto-increment-handling", "", "Auto increment handling for sharded keyspaces")
-	cmd.Flags().StringVar(&flags.globalKeyspace, "global-keyspace", "", "Unsharded keyspace in which to create the backing sequence tables when --sharded-auto-increment-handling is REPLACE")
+	cmd.Flags().StringVar(&flags.shardedAutoIncrementHandling, "sharded-auto-increment-handling", "", "Auto increment handling for sharded keyspaces. When the target uses sequences, pass --initialize-target-sequences on switch-traffic --tablet-types PRIMARY")
+	cmd.Flags().StringVar(&flags.globalKeyspace, "global-keyspace", "", "Unsharded keyspace in which to create the backing sequence tables when --sharded-auto-increment-handling is REPLACE. See --initialize-target-sequences on switch-traffic")
 	cmd.Flags().StringVar(&flags.sourceTimeZone, "source-time-zone", "", "Source time zone")
 	cmd.Flags().StringVar(&flags.tenantID, "tenant-id", "", "Tenant ID")
 	cmd.Flags().StringSliceVar(&flags.cells, "cells", nil, "Restrict source tablet selection to these cells (comma-separated). When omitted, all cells are used")
@@ -489,7 +489,7 @@ func MoveTablesSwitchTrafficCmd(ch *cmdutil.Helper) *cobra.Command {
 	cmd.Flags().StringVar(&flags.targetKeyspace, "target-keyspace", "", "Target keyspace")
 	cmd.Flags().StringSliceVar(&flags.tabletTypes, "tablet-types", nil, "Tablet types to switch traffic for (comma-separated)")
 	cmd.Flags().BoolVar(&flags.dryRun, "dry-run", false, "Only show what would be done")
-	cmd.Flags().BoolVar(&flags.initializeTargetSequences, "initialize-target-sequences", false, "Initialize target sequences")
+	cmd.Flags().BoolVar(&flags.initializeTargetSequences, "initialize-target-sequences", false, "Advance the target keyspace's sequences past the highest existing IDs when switching PRIMARY traffic. Needed when the target VSchema defines sequences (e.g. unsharded to sharded moves), otherwise new inserts can reuse existing IDs. No-op when none are defined")
 	cmd.Flags().Int64Var(&flags.maxReplicationLagAllowed, "max-replication-lag-allowed", 0, "Maximum replication lag allowed in seconds")
 	cmd.MarkFlagRequired("workflow")        // nolint:errcheck
 	cmd.MarkFlagRequired("target-keyspace") // nolint:errcheck

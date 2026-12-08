@@ -30,7 +30,7 @@ func TestMoveTablesStatusNextSteps(t *testing.T) {
 		{
 			name:        "reads switched",
 			data:        `{"traffic_state":"All Reads Switched. Writes Not Switched"}`,
-			wantCommand: "pscale branch vtctld move-tables switch-traffic my-db my-branch --org my-org --workflow my-workflow --target-keyspace target-ks --tablet-types PRIMARY --format json",
+			wantCommand: "pscale branch vtctld move-tables switch-traffic my-db my-branch --org my-org --workflow my-workflow --target-keyspace target-ks --tablet-types PRIMARY --initialize-target-sequences --format json",
 			wantSteps:   1,
 		},
 		{
