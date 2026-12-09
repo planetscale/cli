@@ -69,11 +69,11 @@ func TestKeyspace_ResizeStatusCmd(t *testing.T) {
 	c.Assert(buf.String(), qt.JSONEquals, krr)
 }
 
-func TestKeyspace_ResizeStatusCmdHumanRdonlyReplicas(t *testing.T) {
-	three, one := uint(3), uint(1)
+func TestKeyspace_ResizeStatusCmdHumanReadOnlyReplicas(t *testing.T) {
+	zero, one, three := uint(0), uint(1), uint(3)
 
 	// Columns after STATE: previous replicas, replicas, extra replicas (all 0),
-	// then rdonly and previous rdonly. An unset count must stay blank, not 0.
+	// then rdonly and previous rdonly. An unset count shows n/a, not 0.
 	tests := []struct {
 		name     string
 		rdonly   *uint
@@ -81,7 +81,8 @@ func TestKeyspace_ResizeStatusCmdHumanRdonlyReplicas(t *testing.T) {
 		wantRow  string
 	}{
 		{name: "set", rdonly: &three, previous: &one, wantRow: `\s+pending\s+0\s+0\s+0\s+3\s+1\s`},
-		{name: "unset", rdonly: nil, previous: &three, wantRow: `\s+pending\s+0\s+0\s+0\s+3\s`},
+		{name: "unset", rdonly: nil, previous: &three, wantRow: `\s+pending\s+0\s+0\s+0\s+n/a\s+3\s`},
+		{name: "zero", rdonly: &zero, previous: &three, wantRow: `\s+pending\s+0\s+0\s+0\s+0\s+3\s`},
 	}
 
 	for _, tt := range tests {
@@ -95,11 +96,11 @@ func TestKeyspace_ResizeStatusCmdHumanRdonlyReplicas(t *testing.T) {
 			p.SetResourceOutput(&buf)
 
 			krr := &ps.KeyspaceResizeRequest{
-				ID:                     "wantid",
-				State:                  "pending",
-				RdonlyReplicas:         tt.rdonly,
-				PreviousRdonlyReplicas: tt.previous,
-				CreatedAt:              time.Now(),
+				ID:                       "wantid",
+				State:                    "pending",
+				ReadOnlyReplicas:         tt.rdonly,
+				PreviousReadOnlyReplicas: tt.previous,
+				CreatedAt:                time.Now(),
 			}
 
 			svc := &mock.KeyspacesService{

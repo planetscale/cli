@@ -63,7 +63,7 @@ func TestKeyspace_ShowCmd(t *testing.T) {
 	c.Assert(buf.String(), qt.JSONEquals, ks)
 }
 
-func TestKeyspace_ShowCmdRdonlyReplicas(t *testing.T) {
+func TestKeyspace_ShowCmdReadOnlyReplicas(t *testing.T) {
 	c := qt.New(t)
 
 	var buf bytes.Buffer
@@ -73,9 +73,9 @@ func TestKeyspace_ShowCmdRdonlyReplicas(t *testing.T) {
 	p.SetResourceOutput(&buf)
 
 	ks := &ps.Keyspace{
-		Name:           "main",
-		Shards:         2,
-		RdonlyReplicas: 4,
+		Name:             "main",
+		Shards:           2,
+		ReadOnlyReplicas: 4,
 	}
 
 	svc := &mock.KeyspacesService{

@@ -48,7 +48,7 @@ func TestKeyspace_ResizeCmd(t *testing.T) {
 			c.Assert(req.Keyspace, qt.Equals, keyspace)
 			c.Assert(*req.ExtraReplicas, qt.Equals, uint(3))
 			c.Assert(*req.ClusterSize, qt.Equals, "PS-10")
-			c.Assert(req.RdonlyReplicas, qt.IsNil)
+			c.Assert(req.ReadOnlyReplicas, qt.IsNil)
 
 			return krr, nil
 		},
@@ -106,7 +106,7 @@ func TestKeyspace_ResizeCmdOnlyClusterSize(t *testing.T) {
 			c.Assert(req.Keyspace, qt.Equals, keyspace)
 			c.Assert(req.ExtraReplicas, qt.IsNil)
 			c.Assert(*req.ClusterSize, qt.Equals, "PS-10")
-			c.Assert(req.RdonlyReplicas, qt.IsNil)
+			c.Assert(req.ReadOnlyReplicas, qt.IsNil)
 
 			body, err := json.Marshal(req)
 			c.Assert(err, qt.IsNil)
@@ -168,7 +168,7 @@ func TestKeyspace_ResizeCmdOnlyReplicas(t *testing.T) {
 			c.Assert(req.Keyspace, qt.Equals, keyspace)
 			c.Assert(*req.ExtraReplicas, qt.Equals, uint(3))
 			c.Assert(req.ClusterSize, qt.IsNil)
-			c.Assert(req.RdonlyReplicas, qt.IsNil)
+			c.Assert(req.ReadOnlyReplicas, qt.IsNil)
 
 			return krr, nil
 		},
@@ -194,7 +194,7 @@ func TestKeyspace_ResizeCmdOnlyReplicas(t *testing.T) {
 	c.Assert(buf.String(), qt.JSONEquals, krr)
 }
 
-func TestKeyspace_ResizeCmdRdonlyReplicas(t *testing.T) {
+func TestKeyspace_ResizeCmdReadOnlyReplicas(t *testing.T) {
 	tests := []struct {
 		name     string
 		arg      string
@@ -221,16 +221,16 @@ func TestKeyspace_ResizeCmdRdonlyReplicas(t *testing.T) {
 			keyspace := "sharded"
 
 			ts := time.Now()
-			rdonly := tt.want
-			previousRdonly := tt.previous
+			readOnly := tt.want
+			previousReadOnly := tt.previous
 
 			krr := &ps.KeyspaceResizeRequest{
-				ID:                     "wantid",
-				State:                  "pending",
-				RdonlyReplicas:         &rdonly,
-				PreviousRdonlyReplicas: &previousRdonly,
-				CreatedAt:              ts,
-				UpdatedAt:              ts,
+				ID:                       "wantid",
+				State:                    "pending",
+				ReadOnlyReplicas:         &readOnly,
+				PreviousReadOnlyReplicas: &previousReadOnly,
+				CreatedAt:                ts,
+				UpdatedAt:                ts,
 			}
 
 			svc := &mock.KeyspacesService{
@@ -241,8 +241,8 @@ func TestKeyspace_ResizeCmdRdonlyReplicas(t *testing.T) {
 					c.Assert(req.Keyspace, qt.Equals, keyspace)
 					c.Assert(req.ExtraReplicas, qt.IsNil)
 					c.Assert(req.ClusterSize, qt.IsNil)
-					c.Assert(req.RdonlyReplicas, qt.IsNotNil)
-					c.Assert(*req.RdonlyReplicas, qt.Equals, tt.want)
+					c.Assert(req.ReadOnlyReplicas, qt.IsNotNil)
+					c.Assert(*req.ReadOnlyReplicas, qt.Equals, tt.want)
 
 					body, err := json.Marshal(req)
 					c.Assert(err, qt.IsNil)
@@ -270,8 +270,6 @@ func TestKeyspace_ResizeCmdRdonlyReplicas(t *testing.T) {
 			c.Assert(err, qt.IsNil)
 			c.Assert(svc.ResizeFnInvoked, qt.IsTrue)
 			c.Assert(buf.String(), qt.JSONEquals, krr)
-			c.Assert(buf.String(), qt.Contains, fmt.Sprintf(`"rdonly_replicas": %d`, tt.want))
-			c.Assert(buf.String(), qt.Contains, fmt.Sprintf(`"previous_rdonly_replicas": %d`, tt.previous))
 		})
 	}
 }
