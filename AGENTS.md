@@ -668,13 +668,15 @@ pscale dedicated-read-replica update <database> <branch> <name> --replicas 3 --o
 pscale dedicated-read-replica update <database> <branch> <name> --cluster-size PS_20_GCP_X86 --parameters pgconf.max_connections=300 --org <org> --format json
 pscale dedicated-read-replica delete <database> <branch> <name> --org <org> --format json --force
 pscale dedicated-read-replica detach <database> <branch> <name> --org <org> --format json --force
+pscale dedicated-read-replica upgrade <database> <branch> <name> --major-version 18 --org <org> --format json --force
 ```
 
 - `create` requires a name and `--region`. The API defaults to one instance and the primary cluster size when `--replicas` and `--cluster-size` are omitted.
-- `show`, `update`, `delete`, and `detach` identify the dedicated read replica by name.
+- `show`, `update`, `delete`, `detach`, and `upgrade` identify the dedicated read replica by name.
 - `update` requires at least one of `--replicas`, `--cluster-size`, or repeatable `--parameters namespace.name=value`. Parameter values must be greater than or equal to the primary's corresponding values.
 - Creating and updating dedicated read replicas is asynchronous; inspect `state` and `ready` in the returned object or with `list`.
-- `delete` and `detach` require explicit approval before using `--force`.
+- `upgrade` detaches the dedicated read replica into a new branch with the same name, then upgrades that branch to `--major-version`. The upgrade continues after the command returns; check it with `pscale branch show`.
+- `delete`, `detach`, and `upgrade` require explicit approval before using `--force`.
 - `read-only-replica` remains available as a backwards-compatible command alias. It prints a deprecation warning on stderr; stdout is unchanged.
 - PostgreSQL only. For Vitess/MySQL, use `pscale keyspace read-only-regions`.
 
