@@ -73,16 +73,17 @@ func TestKeyspace_ResizeStatusCmdHumanReadOnlyReplicas(t *testing.T) {
 	zero, one, three := uint(0), uint(1), uint(3)
 
 	// Columns after STATE: previous replicas, replicas, extra replicas (all 0),
-	// then rdonly and previous rdonly. An unset count shows n/a, not 0.
+	// then rdonly and previous rdonly. An unset rdonly count shows n/a, not 0.
 	tests := []struct {
 		name     string
 		rdonly   *uint
-		previous *uint
+		previous uint
 		wantRow  string
 	}{
-		{name: "set", rdonly: &three, previous: &one, wantRow: `\s+pending\s+0\s+0\s+0\s+3\s+1\s`},
-		{name: "unset", rdonly: nil, previous: &three, wantRow: `\s+pending\s+0\s+0\s+0\s+n/a\s+3\s`},
-		{name: "zero", rdonly: &zero, previous: &three, wantRow: `\s+pending\s+0\s+0\s+0\s+0\s+3\s`},
+		{name: "set", rdonly: &three, previous: 1, wantRow: `\s+pending\s+0\s+0\s+0\s+3\s+1\s`},
+		{name: "unset", rdonly: nil, previous: 3, wantRow: `\s+pending\s+0\s+0\s+0\s+n/a\s+3\s`},
+		{name: "zero", rdonly: &zero, previous: 3, wantRow: `\s+pending\s+0\s+0\s+0\s+0\s+3\s`},
+		{name: "previous zero", rdonly: &one, previous: 0, wantRow: `\s+pending\s+0\s+0\s+0\s+1\s+0\s`},
 	}
 
 	for _, tt := range tests {

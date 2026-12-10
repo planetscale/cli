@@ -228,7 +228,7 @@ func TestKeyspace_ResizeCmdReadOnlyReplicas(t *testing.T) {
 				ID:                       "wantid",
 				State:                    "pending",
 				ReadOnlyReplicas:         &readOnly,
-				PreviousReadOnlyReplicas: &previousReadOnly,
+				PreviousReadOnlyReplicas: previousReadOnly,
 				CreatedAt:                ts,
 				UpdatedAt:                ts,
 			}

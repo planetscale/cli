@@ -200,7 +200,7 @@ type KeyspaceResizeRequest struct {
 	PreviousReplicas uint `json:"previous_replicas"`
 
 	ReadOnlyReplicas         *uint `json:"rdonly_replicas"`
-	PreviousReadOnlyReplicas *uint `json:"previous_rdonly_replicas"`
+	PreviousReadOnlyReplicas uint  `json:"previous_rdonly_replicas"`
 
 	UpdatedAt   time.Time  `json:"updated_at"`
 	CreatedAt   time.Time  `json:"created_at"`

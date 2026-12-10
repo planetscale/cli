@@ -390,7 +390,7 @@ func TestKeyspaces_Resize(t *testing.T) {
 	c.Assert(krr.PreviousClusterSize, qt.Equals, "PS_10")
 	c.Assert(krr.ReadOnlyReplicas, qt.IsNotNil)
 	c.Assert(*krr.ReadOnlyReplicas, qt.Equals, uint(2))
-	c.Assert(krr.PreviousReadOnlyReplicas, qt.IsNil)
+	c.Assert(krr.PreviousReadOnlyReplicas, qt.Equals, uint(0))
 }
 
 func TestKeyspaces_CancelResize(t *testing.T) {
@@ -449,8 +449,7 @@ func TestKeyspaces_ResizeStatus(t *testing.T) {
 	c.Assert(krr.ClusterSize, qt.Equals, "PS_10")
 	c.Assert(krr.PreviousClusterSize, qt.Equals, "PS_10")
 	c.Assert(krr.ReadOnlyReplicas, qt.IsNil)
-	c.Assert(krr.PreviousReadOnlyReplicas, qt.IsNotNil)
-	c.Assert(*krr.PreviousReadOnlyReplicas, qt.Equals, uint(3))
+	c.Assert(krr.PreviousReadOnlyReplicas, qt.Equals, uint(3))
 }
 
 func TestKeyspaces_ResizeStatusEmpty(t *testing.T) {

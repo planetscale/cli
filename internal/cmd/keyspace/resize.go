@@ -23,7 +23,7 @@ type KeyspaceResizeRequest struct {
 	ExtraReplicas    uint `header:"extra_replicas" json:"extra_replicas"`
 
 	ReadOnlyReplicas         string `header:"rdonly_replicas,n/a" json:"rdonly_replicas"`
-	PreviousReadOnlyReplicas string `header:"previous_rdonly_replicas,n/a" json:"previous_rdonly_replicas"`
+	PreviousReadOnlyReplicas uint   `header:"previous_rdonly_replicas" json:"previous_rdonly_replicas"`
 
 	CreatedAt   int64  `header:"created_at,timestamp(ms|utc|human)" json:"created_at"`
 	StartedAt   *int64 `header:"started_at,timestamp(ms|utc|human)" json:"started_at"`
@@ -121,7 +121,7 @@ func toKeyspaceResizeRequest(krr *ps.KeyspaceResizeRequest) *KeyspaceResizeReque
 		Replicas:                 krr.Replicas,
 		ExtraReplicas:            krr.ExtraReplicas,
 		ReadOnlyReplicas:         optionalCount(krr.ReadOnlyReplicas),
-		PreviousReadOnlyReplicas: optionalCount(krr.PreviousReadOnlyReplicas),
+		PreviousReadOnlyReplicas: krr.PreviousReadOnlyReplicas,
 		CreatedAt:                cmdutil.TimeToMilliseconds(krr.CreatedAt),
 		StartedAt:                printer.GetMillisecondsIfExists(krr.StartedAt),
 		CompletedAt:              printer.GetMillisecondsIfExists(krr.CompletedAt),
