@@ -82,6 +82,16 @@ type DetachPostgresDedicatedReadReplicaRequest struct {
 	Replica      string
 }
 
+// UpgradePostgresDedicatedReadReplicaRequest encapsulates detaching a dedicated
+// read replica and upgrading the new branch to a new Postgres major version.
+type UpgradePostgresDedicatedReadReplicaRequest struct {
+	Organization         string `json:"-"`
+	Database             string `json:"-"`
+	Branch               string `json:"-"`
+	Replica              string `json:"-"`
+	PostgresMajorVersion string `json:"postgres_major_version"`
+}
+
 // PostgresDedicatedReadReplicasService is an interface for the Postgres dedicated
 // read replicas API.
 type PostgresDedicatedReadReplicasService interface {
@@ -91,6 +101,7 @@ type PostgresDedicatedReadReplicasService interface {
 	Update(context.Context, *UpdatePostgresDedicatedReadReplicaRequest) (*PostgresDedicatedReadReplica, error)
 	Delete(context.Context, *DeletePostgresDedicatedReadReplicaRequest) error
 	Detach(context.Context, *DetachPostgresDedicatedReadReplicaRequest) (*PostgresBranch, error)
+	Upgrade(context.Context, *UpgradePostgresDedicatedReadReplicaRequest) (*PostgresBranch, error)
 }
 
 // PostgresReadOnlyReplica is the former name for PostgresDedicatedReadReplica.
@@ -202,6 +213,22 @@ func (s *postgresDedicatedReadReplicasService) Detach(ctx context.Context, detac
 	return branch, nil
 }
 
+// Upgrade promotes a dedicated read replica to a standalone branch of the
+// database, upgrades that branch to a new Postgres major version and returns
+// it. The upgrade continues after the call returns.
+func (s *postgresDedicatedReadReplicasService) Upgrade(ctx context.Context, upgradeReq *UpgradePostgresDedicatedReadReplicaRequest) (*PostgresBranch, error) {
+	req, err := s.client.newRequest(http.MethodPost, postgresDedicatedReadReplicaUpgradeAPIPath(upgradeReq.Organization, upgradeReq.Database, upgradeReq.Branch, upgradeReq.Replica), upgradeReq)
+	if err != nil {
+		return nil, fmt.Errorf("error creating request for upgrade postgres dedicated read replica: %w", err)
+	}
+
+	branch := &PostgresBranch{}
+	if err := s.client.do(ctx, req, branch); err != nil {
+		return nil, err
+	}
+	return branch, nil
+}
+
 func postgresDedicatedReadReplicasAPIPath(org, db, branch string) string {
 	return path.Join(postgresBranchAPIPath(org, db, branch), "read-only-replicas")
 }
@@ -214,4 +241,10 @@ func postgresDedicatedReadReplicaAPIPath(org, db, branch, replica string) string
 // route. Detachment is not served under the deprecated read-only-replicas path.
 func postgresDedicatedReadReplicaDetachmentAPIPath(org, db, branch, replica string) string {
 	return path.Join(postgresBranchAPIPath(org, db, branch), "dedicated-read-replicas", replica, "detachment")
+}
+
+// postgresDedicatedReadReplicaUpgradeAPIPath uses the dedicated-read-replicas
+// route. Upgrades are not served under the deprecated read-only-replicas path.
+func postgresDedicatedReadReplicaUpgradeAPIPath(org, db, branch, replica string) string {
+	return path.Join(postgresBranchAPIPath(org, db, branch), "dedicated-read-replicas", replica, "upgrade")
 }

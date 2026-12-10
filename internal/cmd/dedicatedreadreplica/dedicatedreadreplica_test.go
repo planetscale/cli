@@ -318,6 +318,54 @@ func TestDetachCmdRejectsMySQL(t *testing.T) {
 	c.Assert(svc.DetachFnInvoked, qt.IsFalse)
 }
 
+func TestUpgradeCmd(t *testing.T) {
+	c := qt.New(t)
+	var buf bytes.Buffer
+	org, database, branch := "planetscale", "mydb", "main"
+	upgraded := testDetachedBranch()
+	svc := &mock.PostgresDedicatedReadReplicasService{
+		UpgradeFn: func(ctx context.Context, req *ps.UpgradePostgresDedicatedReadReplicaRequest) (*ps.PostgresBranch, error) {
+			c.Assert(req.Organization, qt.Equals, org)
+			c.Assert(req.Database, qt.Equals, database)
+			c.Assert(req.Branch, qt.Equals, branch)
+			c.Assert(req.Replica, qt.Equals, "analytics")
+			c.Assert(req.PostgresMajorVersion, qt.Equals, "18")
+			return upgraded, nil
+		},
+	}
+
+	cmd := UpgradeCmd(testHelper(org, databaseService(c, org, database), svc, printer.JSON, &buf))
+	cmd.SetArgs([]string{database, branch, "analytics", "--major-version", "18", "--force"})
+	c.Assert(cmd.Execute(), qt.IsNil)
+	c.Assert(svc.UpgradeFnInvoked, qt.IsTrue)
+	c.Assert(buf.String(), qt.JSONEquals, upgraded)
+}
+
+func TestUpgradeCmdRequiresForceInJSON(t *testing.T) {
+	c := qt.New(t)
+	org, database := "planetscale", "mydb"
+	svc := &mock.PostgresDedicatedReadReplicasService{}
+	cmd := UpgradeCmd(testHelper(org, databaseService(c, org, database), svc, printer.JSON, &bytes.Buffer{}))
+	cmd.SetArgs([]string{database, "main", "analytics", "--major-version", "18"})
+	c.Assert(cmd.Execute(), qt.ErrorMatches, `(?s).*run with --force.*`)
+	c.Assert(svc.UpgradeFnInvoked, qt.IsFalse)
+}
+
+func TestUpgradeCmdRejectsMySQL(t *testing.T) {
+	c := qt.New(t)
+	org, database := "planetscale", "mydb"
+	dbSvc := &mock.DatabaseService{
+		GetFn: func(ctx context.Context, req *ps.GetDatabaseRequest) (*ps.Database, error) {
+			return &ps.Database{Name: database, Kind: ps.DatabaseEngineMySQL}, nil
+		},
+	}
+	svc := &mock.PostgresDedicatedReadReplicasService{}
+	cmd := UpgradeCmd(testHelper(org, dbSvc, svc, printer.JSON, &bytes.Buffer{}))
+	cmd.SetArgs([]string{database, "main", "analytics", "--major-version", "18", "--force"})
+	c.Assert(cmd.Execute(), qt.ErrorMatches, `(?s).*only available for PostgreSQL.*mysql.*`)
+	c.Assert(svc.UpgradeFnInvoked, qt.IsFalse)
+}
+
 func TestListCmdRejectsMySQL(t *testing.T) {
 	c := qt.New(t)
 	org, database := "planetscale", "mydb"

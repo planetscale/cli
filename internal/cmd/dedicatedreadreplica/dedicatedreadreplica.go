@@ -52,6 +52,7 @@ This command is only available for PostgreSQL databases.`,
 	cmd.AddCommand(UpdateCmd(ch))
 	cmd.AddCommand(DeleteCmd(ch))
 	cmd.AddCommand(DetachCmd(ch))
+	cmd.AddCommand(UpgradeCmd(ch))
 
 	return cmd
 }
