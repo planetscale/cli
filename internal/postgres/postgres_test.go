@@ -74,6 +74,17 @@ func TestParseConnectionURI(t *testing.T) {
 				Options:  make(map[string]string),
 			},
 		},
+		{
+			name: "key-value format with newline separators",
+			uri:  "host=localhost\nport=5432\r\ndbname=mydb\n",
+			want: &Config{
+				Host:     "localhost",
+				Port:     5432,
+				Database: "mydb",
+				SSLMode:  "verify-full",
+				Options:  make(map[string]string),
+			},
+		},
 	}
 
 	for _, tt := range tests {

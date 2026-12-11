@@ -350,7 +350,7 @@ func readKeywordConnValue(connStr string, start int) (value string, next int) {
 		return b.String(), len(connStr)
 	default:
 		i := start
-		for i < len(connStr) && connStr[i] != ' ' && connStr[i] != '\t' {
+		for i < len(connStr) && connStr[i] != ' ' && connStr[i] != '\t' && connStr[i] != '\n' && connStr[i] != '\r' {
 			i++
 		}
 		return connStr[start:i], i
