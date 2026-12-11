@@ -97,12 +97,13 @@ type PostgresInfraDiskReplacement struct {
 // PostgresInfraBouncer represents a PgBouncer deployment in the branch
 // infrastructure.
 type PostgresInfraBouncer struct {
-	ID              string                   `json:"id"`
-	Name            string                   `json:"name"`
-	Target          string                   `json:"target"`
-	ReplicasPerCell int                      `json:"replicas_per_cell"`
-	Region          Region                   `json:"region"`
-	SKU             *PostgresInfraBouncerSKU `json:"sku"`
+	ID              string                         `json:"id"`
+	Name            string                         `json:"name"`
+	Target          string                         `json:"target"`
+	ReplicasPerCell int                            `json:"replicas_per_cell"`
+	ReplicasPerZone *[]PostgresBouncerZoneReplicas `json:"replicas_per_zone,omitempty"`
+	Region          Region                         `json:"region"`
+	SKU             *PostgresInfraBouncerSKU       `json:"sku"`
 }
 
 // PostgresInfraBouncerSKU represents the size of a PgBouncer deployment.

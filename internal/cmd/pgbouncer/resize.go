@@ -17,39 +17,56 @@ import (
 // ResizeCmd changes a dedicated PgBouncer's size, replicas, target, or parameters.
 func ResizeCmd(ch *cmdutil.Helper) *cobra.Command {
 	var flags struct {
-		size            string
-		replicasPerCell int
-		target          string
-		parameters      []string
-		wait            bool
-		waitTimeout     time.Duration
+		size                 string
+		replicasPerCell      int
+		target               string
+		parameters           []string
+		replicasPerZone      []string
+		clearReplicasPerZone bool
+		wait                 bool
+		waitTimeout          time.Duration
 	}
 
 	cmd := &cobra.Command{
 		Use:   "resize <database> <branch> <name>",
 		Short: "Change a dedicated PgBouncer's size, replicas, target, or parameters",
-		Long: `Change a dedicated PgBouncer's size, replicas-per-cell, traffic target, and/or
-pgbouncer configuration parameters. Changes are queued as an asynchronous
-resize request. Use "pscale pgbouncer resize status" to track it and
-"pscale pgbouncer resize cancel" to cancel it while unfinished.
+		Long: `Change a dedicated PgBouncer's size, replicas-per-cell, per-zone replica
+counts, traffic target, and/or pgbouncer configuration parameters. Changes are
+queued as an asynchronous resize request. Use "pscale pgbouncer resize status"
+to track it and "pscale pgbouncer resize cancel" to cancel it while unfinished.
 
 This is distinct from "pscale branch resize" pgbouncer.* parameters, which
-configure the local PgBouncer on database nodes.`,
+configure the local PgBouncer on database nodes.
+
+--replicas-per-zone sets the replica count for the listed availability zones
+and removes the counts for any zone not listed. Zones without a count use
+--replicas-per-cell. Use --clear-replicas-per-zone to remove every per-zone
+count.`,
 		Example: `  pscale pgbouncer resize mydb main read-pool --size PGB_10
   pscale pgbouncer resize mydb main read-pool --replicas-per-cell 2 --wait
+  pscale pgbouncer resize mydb main read-pool --replicas-per-zone us-west-2a=3 --replicas-per-zone us-west-2b=2
+  pscale pgbouncer resize mydb main read-pool --clear-replicas-per-zone
   pscale pgbouncer resize mydb main read-pool --parameters pgbouncer.default_pool_size=100`,
 		Args: cmdutil.RequiredArgs("database", "branch", "name"),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			ctx := cmd.Context()
 			database, branch, name := args[0], args[1], args[2]
 
-			if flags.size == "" && !cmd.Flags().Changed("replicas-per-cell") && flags.target == "" && len(flags.parameters) == 0 {
-				return errors.New("nothing to change: pass at least one of --size, --replicas-per-cell, --target, or --parameters")
+			if flags.size == "" && !cmd.Flags().Changed("replicas-per-cell") && len(flags.replicasPerZone) == 0 && !flags.clearReplicasPerZone && flags.target == "" && len(flags.parameters) == 0 {
+				return errors.New("nothing to change: pass at least one of --size, --replicas-per-cell, --replicas-per-zone, --clear-replicas-per-zone, --target, or --parameters")
 			}
 
 			parameters, err := parseBouncerParameters(flags.parameters)
 			if err != nil {
 				return err
+			}
+
+			replicasPerZone, err := parseReplicasPerZone(flags.replicasPerZone)
+			if err != nil {
+				return err
+			}
+			if flags.clearReplicasPerZone {
+				replicasPerZone = &[]ps.PostgresBouncerZoneReplicas{}
 			}
 
 			client, err := ch.Client()
@@ -62,13 +79,14 @@ configure the local PgBouncer on database nodes.`,
 			}
 
 			req := &ps.ResizePostgresBouncerRequest{
-				Organization: ch.Config.Organization,
-				Database:     database,
-				Branch:       branch,
-				Bouncer:      name,
-				BouncerSize:  flags.size,
-				Target:       flags.target,
-				Parameters:   parameters,
+				Organization:    ch.Config.Organization,
+				Database:        database,
+				Branch:          branch,
+				Bouncer:         name,
+				BouncerSize:     flags.size,
+				Target:          flags.target,
+				Parameters:      parameters,
+				ReplicasPerZone: replicasPerZone,
 			}
 			if cmd.Flags().Changed("replicas-per-cell") {
 				req.ReplicasPerCell = &flags.replicasPerCell
@@ -123,10 +141,14 @@ configure the local PgBouncer on database nodes.`,
 
 	cmd.Flags().StringVar(&flags.size, "size", "", "PgBouncer size SKU (e.g. PGB_10)")
 	cmd.Flags().IntVar(&flags.replicasPerCell, "replicas-per-cell", 1, "Number of PgBouncer replica servers per cell")
+	cmd.Flags().StringArrayVar(&flags.replicasPerZone, "replicas-per-zone", nil, replicasPerZoneFlagHelp)
+	cmd.Flags().BoolVar(&flags.clearReplicasPerZone, "clear-replicas-per-zone", false, "Remove every per-zone replica count, so all zones use --replicas-per-cell")
 	cmd.Flags().StringVar(&flags.target, "target", "", "Traffic target: primary, replica, or replica_az_affinity")
 	cmd.Flags().StringArrayVar(&flags.parameters, "parameters", nil, "Set a PgBouncer parameter as namespace.name=value (e.g. pgbouncer.default_pool_size=100). Repeatable.")
 	cmd.Flags().BoolVar(&flags.wait, "wait", false, "Wait for the resize request to complete before returning")
 	cmd.Flags().DurationVar(&flags.waitTimeout, "wait-timeout", 10*time.Minute, "Maximum time to wait for the resize request to complete with --wait")
+
+	cmd.MarkFlagsMutuallyExclusive("replicas-per-zone", "clear-replicas-per-zone")
 
 	cmd.AddCommand(ResizeStatusCmd(ch))
 	cmd.AddCommand(ResizeCancelCmd(ch))
@@ -331,6 +353,7 @@ type PgBouncerResize struct {
 	PreviousSize    string `header:"previous_size" json:"previous_size"`
 	Target          string `header:"target" json:"target"`
 	ReplicasPerCell int    `header:"replicas_per_cell" json:"replicas_per_cell"`
+	ReplicasPerZone string `header:"replicas_per_zone" json:"replicas_per_zone"`
 	Actor           string `header:"actor" json:"actor"`
 	CreatedAt       int64  `header:"created_at,timestamp(ms|utc|human)" json:"created_at"`
 	UpdatedAt       int64  `header:"updated_at,timestamp(ms|utc|human)" json:"updated_at"`
@@ -353,6 +376,7 @@ func toPgBouncerResize(resize *ps.PostgresBouncerResizeRequest) *PgBouncerResize
 		State:           resize.State,
 		Target:          resize.Target,
 		ReplicasPerCell: resize.ReplicasPerCell,
+		ReplicasPerZone: formatReplicasPerZone(resize.ReplicasPerZone),
 		Actor:           resize.Actor.Name,
 		CreatedAt:       printer.GetMilliseconds(resize.CreatedAt),
 		UpdatedAt:       printer.GetMilliseconds(resize.UpdatedAt),
