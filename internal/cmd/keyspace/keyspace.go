@@ -38,14 +38,15 @@ func KeyspaceCmd(ch *cmdutil.Helper) *cobra.Command {
 }
 
 type Keyspace struct {
-	ID            string `json:"id"`
-	Name          string `header:"name" json:"name"`
-	Shards        int    `header:"shards" json:"shards"`
-	Sharded       bool   `header:"sharded" json:"sharded"`
-	Replicas      uint64 `header:"replicas" json:"replicas"`
-	ExtraReplicas uint64 `header:"extra_replicas" json:"extra_replicas"`
-	Resizing      bool   `header:"resizing" json:"resizing"`
-	PendingResize bool   `header:"pending_resize" json:"resize_pending"`
+	ID               string `json:"id"`
+	Name             string `header:"name" json:"name"`
+	Shards           int    `header:"shards" json:"shards"`
+	Sharded          bool   `header:"sharded" json:"sharded"`
+	Replicas         uint64 `header:"replicas" json:"replicas"`
+	ExtraReplicas    uint64 `header:"extra_replicas" json:"extra_replicas"`
+	ReadOnlyReplicas uint64 `header:"rdonly_replicas" json:"rdonly_replicas"`
+	Resizing         bool   `header:"resizing" json:"resizing"`
+	PendingResize    bool   `header:"pending_resize" json:"resize_pending"`
 
 	ClusterSize string `header:"cluster_size" json:"cluster_name"`
 	CreatedAt   int64  `header:"created_at,timestamp(ms|utc|human)" json:"created_at"`
@@ -101,16 +102,17 @@ func toKeyspaces(keyspaces []*ps.Keyspace) []*Keyspace {
 
 func toKeyspace(k *ps.Keyspace) *Keyspace {
 	return &Keyspace{
-		ID:          k.ID,
-		Name:        k.Name,
-		Shards:      k.Shards,
-		Sharded:     k.Sharded,
-		Replicas:    k.Replicas,
-		Resizing:    k.Resizing,
-		ClusterSize: cmdutil.ToClusterSizeSlug(k.ClusterSize),
-		CreatedAt:   cmdutil.TimeToMilliseconds(k.CreatedAt),
-		UpdatedAt:   cmdutil.TimeToMilliseconds(k.UpdatedAt),
-		orig:        k,
+		ID:               k.ID,
+		Name:             k.Name,
+		Shards:           k.Shards,
+		Sharded:          k.Sharded,
+		Replicas:         k.Replicas,
+		ReadOnlyReplicas: k.ReadOnlyReplicas,
+		Resizing:         k.Resizing,
+		ClusterSize:      cmdutil.ToClusterSizeSlug(k.ClusterSize),
+		CreatedAt:        cmdutil.TimeToMilliseconds(k.CreatedAt),
+		UpdatedAt:        cmdutil.TimeToMilliseconds(k.UpdatedAt),
+		orig:             k,
 	}
 }
 

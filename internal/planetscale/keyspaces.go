@@ -16,6 +16,7 @@ type Keyspace struct {
 	Sharded                          bool                              `json:"sharded"`
 	Replicas                         uint64                            `json:"replicas"`
 	ExtraReplicas                    uint64                            `json:"extra_replicas"`
+	ReadOnlyReplicas                 uint64                            `json:"rdonly_replicas"`
 	ResizePending                    bool                              `json:"resize_pending"`
 	Resizing                         bool                              `json:"resizing"`
 	Ready                            bool                              `json:"ready"`
@@ -181,6 +182,9 @@ type ResizeKeyspaceRequest struct {
 	Keyspace      string  `json:"-"`
 	ExtraReplicas *uint   `json:"extra_replicas,omitempty"`
 	ClusterSize   *string `json:"cluster_size,omitempty"`
+
+	// nil leaves the count unchanged and 0 removes the read-only replicas.
+	ReadOnlyReplicas *uint `json:"rdonly_replicas,omitempty"`
 }
 
 type KeyspaceResizeRequest struct {
@@ -194,6 +198,9 @@ type KeyspaceResizeRequest struct {
 	Replicas         uint `json:"replicas"`
 	ExtraReplicas    uint `json:"extra_replicas"`
 	PreviousReplicas uint `json:"previous_replicas"`
+
+	ReadOnlyReplicas         *uint `json:"rdonly_replicas"`
+	PreviousReadOnlyReplicas uint  `json:"previous_rdonly_replicas"`
 
 	UpdatedAt   time.Time  `json:"updated_at"`
 	CreatedAt   time.Time  `json:"created_at"`

@@ -62,3 +62,45 @@ func TestKeyspace_ShowCmd(t *testing.T) {
 	c.Assert(svc.GetFnInvoked, qt.IsTrue)
 	c.Assert(buf.String(), qt.JSONEquals, ks)
 }
+
+func TestKeyspace_ShowCmdReadOnlyReplicas(t *testing.T) {
+	c := qt.New(t)
+
+	var buf bytes.Buffer
+	format := printer.Human
+
+	p := printer.NewPrinter(&format)
+	p.SetResourceOutput(&buf)
+
+	ks := &ps.Keyspace{
+		Name:             "main",
+		Shards:           2,
+		ReadOnlyReplicas: 4,
+	}
+
+	svc := &mock.KeyspacesService{
+		GetFn: func(ctx context.Context, req *ps.GetKeyspaceRequest) (*ps.Keyspace, error) {
+			return ks, nil
+		},
+	}
+
+	ch := &cmdutil.Helper{
+		Printer: p,
+		Config: &config.Config{
+			Organization: "planetscale",
+		},
+		Client: func() (*ps.Client, error) {
+			return &ps.Client{
+				Keyspaces: svc,
+			}, nil
+		},
+	}
+
+	cmd := ShowCmd(ch)
+	cmd.SetArgs([]string{"planetscale", "main", "main"})
+	err := cmd.Execute()
+
+	c.Assert(err, qt.IsNil)
+	c.Assert(buf.String(), qt.Contains, "RDONLY REPLICAS")
+	c.Assert(buf.String(), qt.Matches, `(?s).*\n.*\b4\b.*`)
+}
