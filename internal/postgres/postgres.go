@@ -86,13 +86,25 @@ func parseKeyValueFormat(connStr string) (*Config, error) {
 		Options: make(map[string]string),
 	}
 
-	for _, pair := range strings.Fields(connStr) {
-		parts := strings.SplitN(pair, "=", 2)
-		if len(parts) != 2 {
+	i := 0
+	for i < len(connStr) {
+		for i < len(connStr) && (connStr[i] == ' ' || connStr[i] == '\t' || connStr[i] == '\n' || connStr[i] == '\r') {
+			i++
+		}
+		if i >= len(connStr) {
+			break
+		}
+		keyStart := i
+		for i < len(connStr) && connStr[i] != '=' && connStr[i] != ' ' && connStr[i] != '\t' && connStr[i] != '\n' && connStr[i] != '\r' {
+			i++
+		}
+		key := connStr[keyStart:i]
+		if i >= len(connStr) || connStr[i] != '=' {
 			continue
 		}
-		key := parts[0]
-		value := strings.Trim(parts[1], "'\"")
+		i++
+		value, next := readKeywordConnValue(connStr, i)
+		i = next
 
 		switch key {
 		case "host":
@@ -123,22 +135,22 @@ func BuildConnectionString(cfg *Config) string {
 	var parts []string
 
 	if cfg.Host != "" {
-		parts = append(parts, fmt.Sprintf("host=%s", cfg.Host))
+		parts = append(parts, fmt.Sprintf("host=%s", quoteValue(cfg.Host)))
 	}
 	if cfg.Port != 0 {
 		parts = append(parts, fmt.Sprintf("port=%d", cfg.Port))
 	}
 	if cfg.User != "" {
-		parts = append(parts, fmt.Sprintf("user=%s", cfg.User))
+		parts = append(parts, fmt.Sprintf("user=%s", quoteValue(cfg.User)))
 	}
 	if cfg.Password != "" {
 		parts = append(parts, fmt.Sprintf("password=%s", quoteValue(cfg.Password)))
 	}
 	if cfg.Database != "" {
-		parts = append(parts, fmt.Sprintf("dbname=%s", cfg.Database))
+		parts = append(parts, fmt.Sprintf("dbname=%s", quoteValue(cfg.Database)))
 	}
 	if cfg.SSLMode != "" {
-		parts = append(parts, fmt.Sprintf("sslmode=%s", cfg.SSLMode))
+		parts = append(parts, fmt.Sprintf("sslmode=%s", quoteValue(cfg.SSLMode)))
 	}
 
 	for key, value := range cfg.Options {
@@ -182,8 +194,13 @@ func BuildConnectionURI(cfg *Config) string {
 }
 
 func quoteValue(s string) string {
-	if strings.ContainsAny(s, " '\"\\") {
-		return "'" + strings.ReplaceAll(s, "'", "\\'") + "'"
+	if s == "" {
+		return "''"
+	}
+	if strings.ContainsAny(s, " \t\n\r'\"\\") {
+		escaped := strings.ReplaceAll(s, `\`, `\\`)
+		escaped = strings.ReplaceAll(escaped, "'", `\'`)
+		return "'" + escaped + "'"
 	}
 	return s
 }
@@ -298,6 +315,11 @@ func readKeywordConnValue(connStr string, start int) (value string, next int) {
 		var b strings.Builder
 		i := start + 1
 		for i < len(connStr) {
+			if connStr[i] == '\\' && i+1 < len(connStr) {
+				b.WriteByte(connStr[i+1])
+				i += 2
+				continue
+			}
 			if connStr[i] == '\'' {
 				if i+1 < len(connStr) && connStr[i+1] == '\'' {
 					b.WriteByte('\'')
