@@ -42,11 +42,11 @@ type Backup struct {
 	State       string `header:"state" json:"state"`
 	Size        int64  `header:"size" json:"size"`
 	Protected   bool   `header:"protected" json:"protected"`
-	CreatedAt   int64  `header:"created_at,timestamp(ms|utc|human)" json:"created_at"`
-	UpdatedAt   int64  `header:"updated_at,timestamp(ms|utc|human)" json:"updated_at"`
-	StartedAt   int64  `header:"started_at,timestamp(ms|utc|human)" json:"started_at"`
-	ExpiresAt   int64  `header:"expires_at,timestamp(ms|utc|human)" json:"expires_at"`
-	CompletedAt int64  `header:"completed_at,timestamp(ms|utc|human)" json:"completed_at"`
+	CreatedAt   int64  `header:"created_at,timestamp(ms|utc|RFC3339)" json:"created_at"`
+	UpdatedAt   int64  `header:"updated_at,timestamp(ms|utc|RFC3339)" json:"updated_at"`
+	StartedAt   int64  `header:"started_at,timestamp(ms|utc|RFC3339)" json:"started_at"`
+	ExpiresAt   int64  `header:"expires_at,timestamp(ms|utc|RFC3339)" json:"expires_at"`
+	CompletedAt int64  `header:"completed_at,timestamp(ms|utc|RFC3339)" json:"completed_at"`
 
 	orig *ps.Backup
 }

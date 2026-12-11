@@ -47,8 +47,8 @@ type PgBouncer struct {
 	Size            string `header:"size" json:"size"`
 	ReplicasPerCell int    `header:"replicas_per_cell" json:"replicas_per_cell"`
 	Actor           string `header:"actor" json:"actor"`
-	CreatedAt       int64  `header:"created_at,timestamp(ms|utc|human)" json:"created_at"`
-	UpdatedAt       int64  `header:"updated_at,timestamp(ms|utc|human)" json:"updated_at"`
+	CreatedAt       int64  `header:"created_at,timestamp(ms|utc|RFC3339)" json:"created_at"`
+	UpdatedAt       int64  `header:"updated_at,timestamp(ms|utc|RFC3339)" json:"updated_at"`
 
 	orig *ps.PostgresBouncer
 }

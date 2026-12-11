@@ -48,8 +48,8 @@ type Databases []*databaseListItem
 type databaseListItem struct {
 	Name      string `header:"name" json:"name"`
 	Kind      string `header:"kind" json:"kind"`
-	CreatedAt int64  `header:"created_at,timestamp(ms|utc|human)" json:"created_at"`
-	UpdatedAt int64  `header:"updated_at,timestamp(ms|utc|human)" json:"updated_at"`
+	CreatedAt int64  `header:"created_at,timestamp(ms|utc|RFC3339)" json:"created_at"`
+	UpdatedAt int64  `header:"updated_at,timestamp(ms|utc|RFC3339)" json:"updated_at"`
 
 	orig *ps.Database
 }
@@ -78,8 +78,8 @@ type Database struct {
 	InsightsEnabled                   bool   `header:"insights_enabled" json:"insights_enabled"`
 	ProductionBranchWebConsole        bool   `header:"production_branch_web_console" json:"production_branch_web_console"`
 	MultipleAdminsRequiredForDeletion bool   `header:"multiple_admins_required_for_deletion" json:"multiple_admins_required_for_deletion"`
-	CreatedAt                         int64  `header:"created_at,timestamp(ms|utc|human)" json:"created_at"`
-	UpdatedAt                         int64  `header:"updated_at,timestamp(ms|utc|human)" json:"updated_at"`
+	CreatedAt                         int64  `header:"created_at,timestamp(ms|utc|RFC3339)" json:"created_at"`
+	UpdatedAt                         int64  `header:"updated_at,timestamp(ms|utc|RFC3339)" json:"updated_at"`
 
 	orig *ps.Database
 }
