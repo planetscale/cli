@@ -86,23 +86,37 @@ func parseKeyValueFormat(connStr string) (*Config, error) {
 		Options: make(map[string]string),
 	}
 
+	isSpace := func(b byte) bool {
+		return b == ' ' || b == '\t' || b == '\n' || b == '\r'
+	}
+
 	i := 0
 	for i < len(connStr) {
-		for i < len(connStr) && (connStr[i] == ' ' || connStr[i] == '\t' || connStr[i] == '\n' || connStr[i] == '\r') {
+		for i < len(connStr) && isSpace(connStr[i]) {
 			i++
 		}
 		if i >= len(connStr) {
 			break
 		}
 		keyStart := i
-		for i < len(connStr) && connStr[i] != '=' && connStr[i] != ' ' && connStr[i] != '\t' && connStr[i] != '\n' && connStr[i] != '\r' {
+		for i < len(connStr) && connStr[i] != '=' && !isSpace(connStr[i]) {
 			i++
 		}
 		key := connStr[keyStart:i]
+		for i < len(connStr) && isSpace(connStr[i]) {
+			i++
+		}
 		if i >= len(connStr) || connStr[i] != '=' {
 			continue
 		}
 		i++
+		for i < len(connStr) && isSpace(connStr[i]) {
+			i++
+		}
+		if key == "" {
+			_, i = readKeywordConnValue(connStr, i)
+			continue
+		}
 		value, next := readKeywordConnValue(connStr, i)
 		i = next
 
