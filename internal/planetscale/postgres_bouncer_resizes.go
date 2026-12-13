@@ -17,22 +17,24 @@ const (
 
 // PostgresBouncerResizeRequest is an asynchronous dedicated-PgBouncer change.
 type PostgresBouncerResizeRequest struct {
-	ID                      string                `json:"id"`
-	State                   string                `json:"state"`
-	ReplicasPerCell         int                   `json:"replicas_per_cell"`
-	Target                  string                `json:"target"`
-	Parameters              map[string]any        `json:"parameters"`
-	PreviousReplicasPerCell int                   `json:"previous_replicas_per_cell"`
-	PreviousTarget          string                `json:"previous_target"`
-	PreviousParameters      map[string]any        `json:"previous_parameters"`
-	StartedAt               *time.Time            `json:"started_at"`
-	CompletedAt             *time.Time            `json:"completed_at"`
-	CreatedAt               time.Time             `json:"created_at"`
-	UpdatedAt               time.Time             `json:"updated_at"`
-	Actor                   Actor                 `json:"actor"`
-	Bouncer                 PostgresBouncerBranch `json:"bouncer"`
-	SKU                     *PostgresBouncerSKU   `json:"sku"`
-	PreviousSKU             *PostgresBouncerSKU   `json:"previous_sku"`
+	ID                      string                         `json:"id"`
+	State                   string                         `json:"state"`
+	ReplicasPerCell         int                            `json:"replicas_per_cell"`
+	ReplicasPerZone         *[]PostgresBouncerZoneReplicas `json:"replicas_per_zone,omitempty"`
+	Target                  string                         `json:"target"`
+	Parameters              map[string]any                 `json:"parameters"`
+	PreviousReplicasPerCell int                            `json:"previous_replicas_per_cell"`
+	PreviousReplicasPerZone *[]PostgresBouncerZoneReplicas `json:"previous_replicas_per_zone,omitempty"`
+	PreviousTarget          string                         `json:"previous_target"`
+	PreviousParameters      map[string]any                 `json:"previous_parameters"`
+	StartedAt               *time.Time                     `json:"started_at"`
+	CompletedAt             *time.Time                     `json:"completed_at"`
+	CreatedAt               time.Time                      `json:"created_at"`
+	UpdatedAt               time.Time                      `json:"updated_at"`
+	Actor                   Actor                          `json:"actor"`
+	Bouncer                 PostgresBouncerBranch          `json:"bouncer"`
+	SKU                     *PostgresBouncerSKU            `json:"sku"`
+	PreviousSKU             *PostgresBouncerSKU            `json:"previous_sku"`
 }
 
 // Finished reports whether the resize request is in a terminal state.
@@ -62,6 +64,9 @@ type ResizePostgresBouncerRequest struct {
 	ReplicasPerCell *int                         `json:"replicas_per_cell,omitempty"`
 	Target          string                       `json:"target,omitempty"`
 	Parameters      map[string]map[string]string `json:"parameters,omitempty"`
+	// ReplicasPerZone replaces the replica counts for the zones the bouncer
+	// runs in. Nil leaves them unchanged; an empty slice clears them.
+	ReplicasPerZone *[]PostgresBouncerZoneReplicas `json:"replicas_per_zone,omitempty"`
 }
 
 // CancelPostgresBouncerResizesRequest cancels unfinished resize requests.
