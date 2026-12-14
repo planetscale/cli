@@ -63,7 +63,7 @@ func GlobalJSONError(err error) JSONErrorResponse {
 			status = "action_required"
 		}
 	}
-	if perr, ok := err.(*planetscale.Error); ok {
+	if perr, ok := errors.AsType[*planetscale.Error](err); ok {
 		apiCode = perr.APICode
 	}
 
@@ -212,6 +212,11 @@ func GlobalJSONError(err error) JSONErrorResponse {
 			status = "action_required"
 			nextSteps = []string{
 				"Wait for the branch schema snapshot to become ready, then retry",
+			}
+		case "device_bound_token_required":
+			status = "action_required"
+			nextSteps = []string{
+				AgentAuthLoginCmd(),
 			}
 		}
 	}
