@@ -10,6 +10,7 @@ type NekiShardConfigurationProfilesService struct {
 	ListFn               func(context.Context, *ps.ListNekiShardConfigurationProfilesRequest) ([]*ps.NekiShardConfigurationProfile, error)
 	GetFn                func(context.Context, *ps.GetNekiShardConfigurationProfileRequest) (*ps.NekiShardConfigurationProfile, error)
 	CreateFn             func(context.Context, *ps.CreateNekiShardConfigurationProfileRequest) (*ps.NekiShardConfigurationProfile, error)
+	DuplicateFn          func(context.Context, *ps.DuplicateNekiShardConfigurationProfileRequest) (*ps.NekiShardConfigurationProfile, error)
 	UpdateFn             func(context.Context, *ps.UpdateNekiShardConfigurationProfileRequest) (*ps.NekiShardConfigurationProfile, error)
 	DeleteFn             func(context.Context, *ps.DeleteNekiShardConfigurationProfileRequest) error
 	GetDefaultFn         func(context.Context, *ps.GetDefaultNekiShardConfigurationProfileRequest) (*ps.NekiShardConfigurationProfile, error)
@@ -23,6 +24,7 @@ type NekiShardConfigurationProfilesService struct {
 	CancelChangeFn       func(context.Context, *ps.CancelNekiShardConfigurationProfileChangeRequest) error
 
 	ListFnInvoked, GetFnInvoked, CreateFnInvoked, UpdateFnInvoked, DeleteFnInvoked bool
+	DuplicateFnInvoked                                                             bool
 	GetDefaultFnInvoked, SetDefaultFnInvoked                                       bool
 	ListParametersFnInvoked, ListExtensionsFnInvoked                               bool
 	RunMaintenanceFnInvoked, RunBulkMaintenanceFnInvoked                           bool
@@ -40,6 +42,10 @@ func (s *NekiShardConfigurationProfilesService) Get(ctx context.Context, r *ps.G
 func (s *NekiShardConfigurationProfilesService) Create(ctx context.Context, r *ps.CreateNekiShardConfigurationProfileRequest) (*ps.NekiShardConfigurationProfile, error) {
 	s.CreateFnInvoked = true
 	return s.CreateFn(ctx, r)
+}
+func (s *NekiShardConfigurationProfilesService) Duplicate(ctx context.Context, r *ps.DuplicateNekiShardConfigurationProfileRequest) (*ps.NekiShardConfigurationProfile, error) {
+	s.DuplicateFnInvoked = true
+	return s.DuplicateFn(ctx, r)
 }
 func (s *NekiShardConfigurationProfilesService) Update(ctx context.Context, r *ps.UpdateNekiShardConfigurationProfileRequest) (*ps.NekiShardConfigurationProfile, error) {
 	s.UpdateFnInvoked = true
