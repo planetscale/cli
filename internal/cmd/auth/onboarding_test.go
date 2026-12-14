@@ -20,7 +20,7 @@ func TestBuildAuthCheckResponseNoAuth(t *testing.T) {
 	ch := &cmdutil.Helper{
 		Config: &config.Config{BaseURL: "https://api.example.com/v1"},
 	}
-	resp := buildAuthCheckResponse(t.Context(), ch)
+	resp := buildAuthCheckResponse(t.Context(), ch, true)
 	if resp.Authenticated {
 		t.Fatal("expected unauthenticated")
 	}
@@ -164,10 +164,9 @@ func TestCheckCmdUnboundTokenWarnsInHumanAndJSON(t *testing.T) {
 				}, nil
 			},
 		}
-		cmd := CheckCmd(ch)
-		cmd.SetContext(t.Context())
-		if err := cmd.Execute(); err != nil {
-			t.Fatalf("Execute (%v): %v", format, err)
+		resp := buildAuthCheckResponse(t.Context(), ch, true)
+		if err := renderAuthCheck(ch, resp); err != nil {
+			t.Fatalf("renderAuthCheck (%v): %v", format, err)
 		}
 		return out.String()
 	}
@@ -220,10 +219,9 @@ func TestCheckCmdBoundTokenNoWarning(t *testing.T) {
 				}, nil
 			},
 		}
-		cmd := CheckCmd(ch)
-		cmd.SetContext(t.Context())
-		if err := cmd.Execute(); err != nil {
-			t.Fatalf("Execute (%v): %v", format, err)
+		resp := buildAuthCheckResponse(t.Context(), ch, true)
+		if err := renderAuthCheck(ch, resp); err != nil {
+			t.Fatalf("renderAuthCheck (%v): %v", format, err)
 		}
 		return out.String()
 	}
@@ -236,5 +234,38 @@ func TestCheckCmdBoundTokenNoWarning(t *testing.T) {
 	rawJSON := run(printer.JSON)
 	if strings.Contains(rawJSON, `"warnings"`) {
 		t.Fatalf("unexpected warnings key in JSON output: %q", rawJSON)
+	}
+}
+
+func TestCheckCmdExplicitTokenNoWarning(t *testing.T) {
+	var out bytes.Buffer
+	format := printer.JSON
+	p := printer.NewPrinter(&format)
+	p.SetHumanOutput(&out)
+	p.SetResourceOutput(&out)
+	ch := &cmdutil.Helper{
+		Printer: p,
+		Config: &config.Config{
+			BaseURL:      "https://api.example.com/v1",
+			Organization: "acme",
+			AccessToken:  "explicit-token",
+		},
+		Client: func() (*planetscale.Client, error) {
+			return &planetscale.Client{
+				Organizations: &mock.OrganizationsService{
+					ListFn: func(context.Context) ([]*planetscale.Organization, error) {
+						return []*planetscale.Organization{{Name: "acme"}}, nil
+					},
+				},
+			}, nil
+		},
+	}
+	cmd := CheckCmd(ch)
+	cmd.SetContext(t.Context())
+	if err := cmd.Execute(); err != nil {
+		t.Fatalf("Execute: %v", err)
+	}
+	if strings.Contains(out.String(), `"warnings"`) {
+		t.Fatalf("unexpected warnings for explicit token: %q", out.String())
 	}
 }
