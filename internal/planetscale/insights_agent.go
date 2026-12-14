@@ -31,6 +31,9 @@ type InsightsAgentService interface {
 	RateRun(context.Context, *RateInsightsAgentRunRequest) (*InsightsAgentRunFeedback, error)
 	ListSchedules(context.Context, *ListInsightsAgentSchedulesRequest) ([]*InsightsAgentSchedule, error)
 	UpdateSchedule(context.Context, *UpdateInsightsAgentScheduleRequest) (*InsightsAgentSchedule, error)
+	ListSuggestions(context.Context, *ListInsightsAgentSuggestionsRequest) ([]*InsightsAgentSuggestion, error)
+	AcceptSuggestions(context.Context, *AcceptInsightsAgentSuggestionsRequest) ([]*InsightsAgentSuggestion, error)
+	DismissSuggestion(context.Context, *DismissInsightsAgentSuggestionRequest) (*InsightsAgentSuggestion, error)
 }
 
 // InsightsAgentRun is a run of the Insights Agent on a branch.
@@ -54,6 +57,9 @@ type InsightsAgentRun struct {
 	PullRequest           *InsightsAgentPullRequest               `json:"pull_request,omitempty"`
 	Attempt               *int                                    `json:"attempt,omitempty"`
 	Stages                []*InsightsAgentRunStage                `json:"stages,omitempty"`
+	SupersededByRunNumber *int                                    `json:"superseded_by_run_number,omitempty"`
+	SuggestionStates      []string                                `json:"suggestion_states,omitempty"`
+	Suggestions           []*InsightsAgentSuggestion              `json:"suggestions,omitempty"`
 	SubmittedAt           *time.Time                              `json:"submitted_at,omitempty"`
 	StartedAt             *time.Time                              `json:"started_at,omitempty"`
 	FinishedAt            *time.Time                              `json:"finished_at,omitempty"`
@@ -113,6 +119,59 @@ type InsightsAgentRunStage struct {
 	FinishedAt *time.Time `json:"finished_at,omitempty"`
 }
 
+// InsightsAgentSuggestion is a change a branch tuning run suggests. Nothing
+// changes until it is accepted.
+type InsightsAgentSuggestion struct {
+	ID                    string                              `json:"id"`
+	Kind                  string                              `json:"kind"`
+	Target                *InsightsAgentSuggestionTarget      `json:"target"`
+	Parameter             *InsightsAgentSuggestionParameter   `json:"parameter,omitempty"`
+	CurrentValue          *string                             `json:"current_value"`
+	ProposedValue         string                              `json:"proposed_value"`
+	CurrentCluster        *InsightsAgentSuggestionClusterSize `json:"current_cluster,omitempty"`
+	ProposedCluster       *InsightsAgentSuggestionClusterSize `json:"proposed_cluster,omitempty"`
+	Rationale             string                              `json:"rationale"`
+	Evidence              []*InsightsAgentSuggestionEvidence  `json:"evidence"`
+	Risk                  string                              `json:"risk"`
+	RestartRequired       bool                                `json:"restart_required"`
+	MonthlyCostDeltaCents *int64                              `json:"monthly_cost_delta_cents"`
+	State                 string                              `json:"state"`
+	ExpiresAt             time.Time                           `json:"expires_at"`
+	Error                 string                              `json:"error,omitempty"`
+	SupersededByRunNumber *int                                `json:"superseded_by_run_number,omitempty"`
+	CreatedAt             time.Time                           `json:"created_at"`
+	UpdatedAt             time.Time                           `json:"updated_at"`
+}
+
+// InsightsAgentSuggestionTarget is the cluster, keyspace, shard, or vtgate a
+// suggestion changes.
+type InsightsAgentSuggestionTarget struct {
+	Type  string `json:"type"`
+	Name  string `json:"name,omitempty"`
+	Shard string `json:"shard,omitempty"`
+}
+
+// InsightsAgentSuggestionParameter is the parameter a parameter suggestion changes.
+type InsightsAgentSuggestionParameter struct {
+	Namespace string `json:"namespace"`
+	Name      string `json:"name"`
+}
+
+// InsightsAgentSuggestionClusterSize is a cluster size in a cluster size suggestion.
+type InsightsAgentSuggestionClusterSize struct {
+	DisplayName string `json:"display_name"`
+	SortOrder   int    `json:"sort_order"`
+	Metal       bool   `json:"metal"`
+}
+
+// InsightsAgentSuggestionEvidence is a metric behind a suggestion.
+type InsightsAgentSuggestionEvidence struct {
+	Metric    string  `json:"metric"`
+	Statistic string  `json:"statistic"`
+	Value     float64 `json:"value"`
+	Unit      string  `json:"unit"`
+}
+
 // InsightsAgentSchedule is a branch's schedule for one run type.
 type InsightsAgentSchedule struct {
 	ID            string     `json:"id"`
@@ -148,6 +207,7 @@ type CreateInsightsAgentRunRequest struct {
 	Organization          string                       `json:"-"`
 	Database              string                       `json:"-"`
 	Branch                string                       `json:"-"`
+	RunType               string                       `json:"run_type,omitempty"`
 	QueryPatterns         []*InsightsAgentQueryPattern `json:"query_patterns,omitempty"`
 	SchemaRecommendations []int                        `json:"schema_recommendations,omitempty"`
 }
@@ -200,6 +260,33 @@ type UpdateInsightsAgentScheduleRequest struct {
 	TimeZone      *string `json:"time_zone,omitempty"`
 	DayOfWeek     *int    `json:"day_of_week,omitempty"`
 	DayOfMonth    *int    `json:"day_of_month,omitempty"`
+}
+
+// ListInsightsAgentSuggestionsRequest lists a branch tuning run's suggestions.
+type ListInsightsAgentSuggestionsRequest struct {
+	Organization string
+	Database     string
+	Branch       string
+	Number       int
+}
+
+// AcceptInsightsAgentSuggestionsRequest accepts open or failed suggestions
+// from a branch tuning run.
+type AcceptInsightsAgentSuggestionsRequest struct {
+	Organization string   `json:"-"`
+	Database     string   `json:"-"`
+	Branch       string   `json:"-"`
+	Number       int      `json:"-"`
+	IDs          []string `json:"ids"`
+}
+
+// DismissInsightsAgentSuggestionRequest dismisses an open or failed suggestion.
+type DismissInsightsAgentSuggestionRequest struct {
+	Organization string
+	Database     string
+	Branch       string
+	Number       int
+	ID           string
 }
 
 type insightsAgentRunsResponse struct {
@@ -282,6 +369,42 @@ func (s *insightsAgentService) UpdateSchedule(ctx context.Context, request *Upda
 	return schedule, nil
 }
 
+func (s *insightsAgentService) ListSuggestions(ctx context.Context, request *ListInsightsAgentSuggestionsRequest) ([]*InsightsAgentSuggestion, error) {
+	return s.suggestionsRequest(ctx, http.MethodGet, insightsAgentSuggestionsAPIPath(request.Organization, request.Database, request.Branch, request.Number), nil)
+}
+
+func (s *insightsAgentService) AcceptSuggestions(ctx context.Context, request *AcceptInsightsAgentSuggestionsRequest) ([]*InsightsAgentSuggestion, error) {
+	suggestionsPath := insightsAgentSuggestionsAPIPath(request.Organization, request.Database, request.Branch, request.Number)
+	return s.suggestionsRequest(ctx, http.MethodPost, path.Join(suggestionsPath, "accept"), request)
+}
+
+func (s *insightsAgentService) DismissSuggestion(ctx context.Context, request *DismissInsightsAgentSuggestionRequest) (*InsightsAgentSuggestion, error) {
+	suggestionsPath := insightsAgentSuggestionsAPIPath(request.Organization, request.Database, request.Branch, request.Number)
+	req, err := s.client.newRequest(http.MethodPost, path.Join(suggestionsPath, url.PathEscape(request.ID), "dismiss"), nil)
+	if err != nil {
+		return nil, err
+	}
+
+	suggestion := &InsightsAgentSuggestion{}
+	if err := s.client.do(ctx, req, suggestion); err != nil {
+		return nil, err
+	}
+	return suggestion, nil
+}
+
+func (s *insightsAgentService) suggestionsRequest(ctx context.Context, method, apiPath string, body any) ([]*InsightsAgentSuggestion, error) {
+	req, err := s.client.newRequest(method, apiPath, body)
+	if err != nil {
+		return nil, err
+	}
+
+	var suggestions []*InsightsAgentSuggestion
+	if err := s.client.do(ctx, req, &suggestions); err != nil {
+		return nil, err
+	}
+	return suggestions, nil
+}
+
 func (s *insightsAgentService) runRequest(ctx context.Context, method, apiPath string, body any) (*InsightsAgentRun, error) {
 	req, err := s.client.newRequest(method, apiPath, body)
 	if err != nil {
@@ -305,6 +428,10 @@ func insightsAgentRunsAPIPath(org, db, branch string) string {
 
 func insightsAgentRunAPIPath(org, db, branch string, number int) string {
 	return path.Join(insightsAgentRunsAPIPath(org, db, branch), strconv.Itoa(number))
+}
+
+func insightsAgentSuggestionsAPIPath(org, db, branch string, number int) string {
+	return path.Join(insightsAgentRunAPIPath(org, db, branch, number), "suggestions")
 }
 
 func insightsAgentSchedulesAPIPath(org, db, branch string) string {
