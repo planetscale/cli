@@ -53,7 +53,6 @@ type Client struct {
 	AuditLogs                      AuditLogsService
 	AuthAttemptExports             AuthAttemptExportsService
 	AuthAttempts                   AuthAttemptsService
-	ApprovalRequests               ApprovalRequestsService
 	BackupPolicies                 BackupPoliciesService
 	Backups                        BackupsService
 	BranchInfrastructure           BranchInfrastructureService
@@ -386,7 +385,6 @@ func NewClient(opts ...ClientOption) (*Client, error) {
 
 	c.AuditLogs = &auditlogsService{client: c}
 	c.AuthAttempts = &authAttemptsService{client: c}
-	c.ApprovalRequests = &approvalRequestsService{client: c}
 	c.AuthAttemptExports = &authAttemptExportsService{client: c}
 	c.BackupPolicies = &backupPoliciesService{client: c}
 	c.Backups = &backupsService{client: c}

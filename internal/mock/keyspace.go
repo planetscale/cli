@@ -31,7 +31,7 @@ type KeyspacesService struct {
 	LintExternalFn        func(context.Context, *ps.LintExternalKeyspaceRequest) (*ps.LintExternalKeyspaceResponse, error)
 	LintExternalFnInvoked bool
 
-	DeleteFn        func(context.Context, *ps.DeleteKeyspaceRequest) error
+	DeleteFn        func(context.Context, *ps.DeleteKeyspaceRequest) (*ps.KeyspaceDeletionRequest, error)
 	DeleteFnInvoked bool
 
 	ResizeFn        func(context.Context, *ps.ResizeKeyspaceRequest) (*ps.KeyspaceResizeRequest, error)
@@ -101,7 +101,7 @@ func (s *KeyspacesService) LintExternal(ctx context.Context, req *ps.LintExterna
 	return s.LintExternalFn(ctx, req)
 }
 
-func (s *KeyspacesService) Delete(ctx context.Context, req *ps.DeleteKeyspaceRequest) error {
+func (s *KeyspacesService) Delete(ctx context.Context, req *ps.DeleteKeyspaceRequest) (*ps.KeyspaceDeletionRequest, error) {
 	s.DeleteFnInvoked = true
 	return s.DeleteFn(ctx, req)
 }

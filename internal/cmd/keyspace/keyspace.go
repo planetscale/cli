@@ -3,7 +3,6 @@ package keyspace
 import (
 	"encoding/json"
 
-	"github.com/planetscale/cli/internal/cmd/approvalrequest"
 	"github.com/planetscale/cli/internal/cmdutil"
 	ps "github.com/planetscale/cli/internal/planetscale"
 	"github.com/spf13/cobra"
@@ -34,7 +33,6 @@ func KeyspaceCmd(ch *cmdutil.Helper) *cobra.Command {
 	cmd.AddCommand(UpdateSettingsCmd(ch))
 	cmd.AddCommand(SettingsCmd(ch))
 	cmd.AddCommand(ParametersCmd(ch))
-	cmd.AddCommand(approvalrequest.KeyspaceCmd(ch))
 
 	return cmd
 }
