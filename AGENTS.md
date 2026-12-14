@@ -161,6 +161,17 @@ pscale org team member remove <team> <email-or-id> --org <org> --format json --f
 
 Team identifiers may be IDs, names, or slugs. Team and membership deletion requires approval before using `--force`. SSO/directory-managed teams cannot be updated, deleted, or have members added or removed through the API.
 
+Organization and database approval requests (second-admin actions such as
+deleting a database). A request stays open for 72 hours; cancel your own to
+withdraw it. Cancel needs `--force` in JSON:
+
+```bash
+pscale org approval-request list --org <org> --format json
+pscale org approval-request cancel <id> --org <org> --format json --force
+pscale database approval-request list <database> --org <org> --format json
+pscale database approval-request cancel <database> <id> --org <org> --format json --force
+```
+
 Authentication attempts as a live NDJSON stream. One-shot JSON is
 `{data, next_cursor, has_more}`. `--cursor` cannot combine with `--start-at`.
 `--follow` keeps polling (5 requests/minute/org); without `--cursor` or
@@ -519,6 +530,8 @@ Ask the user for the source password; do not invent credentials. `--dry-run` che
 ```bash
 pscale keyspace list <database> <branch> --org <org> --format json
 pscale keyspace show <database> <branch> <keyspace> --org <org> --format json
+pscale keyspace approval-request list <database> <branch> <keyspace> --org <org> --format json
+pscale keyspace approval-request cancel <database> <branch> <keyspace> <id> --org <org> --format json --force
 pscale size cluster list --org <org> --format json --external
 pscale keyspace create-external <database> <branch> <keyspace> --org <org> --format json \
   --host <host> --source-database <remote-db> --username <user> --password <password> \
