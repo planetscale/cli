@@ -94,7 +94,7 @@ func buildAuthCheckResponse(ctx context.Context, ch *cmdutil.Helper) AuthCheckRe
 
 	if resp.AuthMethod == "oauth" && ch.Config.DPoPKey == nil {
 		resp.Warnings = append(resp.Warnings,
-			"Your stored access token is not device-bound. Run `pscale auth login` to re-authenticate with a device-bound token.",
+			"Your access token is not device-bound. Run `pscale auth login` to authenticate with a device-bound token.",
 		)
 	}
 
