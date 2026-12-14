@@ -81,7 +81,7 @@ func TestInsightsAgent_ListSuggestions(t *testing.T) {
 		c.Assert(r.Method, qt.Equals, http.MethodGet)
 		c.Assert(r.URL.Path, qt.Equals, "/v1/organizations/my-org/databases/planetscale-go-test-db/branches/main/insights/agent/runs/13/suggestions")
 
-		_, err := w.Write([]byte("[" + fmt.Sprintf(testSuggestionJSON, "open") + "]"))
+		_, err := fmt.Fprintf(w, "["+testSuggestionJSON+"]", "open")
 		c.Assert(err, qt.IsNil)
 	}))
 	defer ts.Close()
@@ -116,7 +116,7 @@ func TestInsightsAgent_AcceptSuggestions(t *testing.T) {
 		c.Assert(err, qt.IsNil)
 		c.Assert(string(body), qt.JSONEquals, map[string]any{"ids": []any{"sugg1", "sugg2"}})
 
-		_, err = w.Write([]byte("[" + fmt.Sprintf(testSuggestionJSON, "queued") + "]"))
+		_, err = fmt.Fprintf(w, "["+testSuggestionJSON+"]", "queued")
 		c.Assert(err, qt.IsNil)
 	}))
 	defer ts.Close()
@@ -143,7 +143,7 @@ func TestInsightsAgent_DismissSuggestion(t *testing.T) {
 		c.Assert(r.Method, qt.Equals, http.MethodPost)
 		c.Assert(r.URL.Path, qt.Equals, "/v1/organizations/my-org/databases/planetscale-go-test-db/branches/main/insights/agent/runs/13/suggestions/sugg1/dismiss")
 
-		_, err := w.Write([]byte(fmt.Sprintf(testSuggestionJSON, "dismissed")))
+		_, err := fmt.Fprintf(w, testSuggestionJSON, "dismissed")
 		c.Assert(err, qt.IsNil)
 	}))
 	defer ts.Close()
