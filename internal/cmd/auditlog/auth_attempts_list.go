@@ -5,6 +5,7 @@ import (
 	"encoding/csv"
 	"encoding/json"
 	"fmt"
+	"strconv"
 	"time"
 
 	"github.com/planetscale/cli/internal/cmdutil"
@@ -161,7 +162,7 @@ func printAuthAttemptPage(ch *cmdutil.Helper, page *ps.AuthAttemptPage, follow b
 			}
 			return nil
 		case printer.CSV:
-			return writeFollowAuthAttemptCSV(ch, page.Attempts, csvHeader)
+			return writeAuthAttemptCSV(ch, page, csvHeader)
 		default:
 			for _, attempt := range page.Attempts {
 				ch.Printer.Printf("%s %s %s %s %s/%s\n",
@@ -191,28 +192,30 @@ func printAuthAttemptPage(ch *cmdutil.Helper, page *ps.AuthAttemptPage, follow b
 		})
 	}
 
+	if ch.Printer.Format() == printer.CSV {
+		wroteHeader := false
+		return writeAuthAttemptCSV(ch, page, &wroteHeader)
+	}
+
 	rows := toAuthAttemptPage(page)
 	if err := ch.Printer.PrintResource(rows); err != nil {
 		return err
 	}
-	if ch.Printer.Format() == printer.Human && page.HasMore {
+	if page.HasMore {
 		ch.Printer.Printf("More results: pass --cursor %s\n", page.NextCursor)
 	}
 	return nil
 }
 
-func writeFollowAuthAttemptCSV(ch *cmdutil.Helper, attempts []*ps.AuthAttempt, wroteHeader *bool) error {
-	if len(attempts) == 0 {
-		return nil
-	}
+func writeAuthAttemptCSV(ch *cmdutil.Helper, page *ps.AuthAttemptPage, wroteHeader *bool) error {
 	w := csv.NewWriter(ch.Printer.ResourceOutput())
 	if wroteHeader != nil && !*wroteHeader {
-		if err := w.Write([]string{"id", "occurred_at", "outcome", "username", "source_ip", "database", "branch"}); err != nil {
+		if err := w.Write([]string{"id", "occurred_at", "outcome", "username", "source_ip", "database", "branch", "next_cursor", "has_more"}); err != nil {
 			return err
 		}
 		*wroteHeader = true
 	}
-	for _, attempt := range attempts {
+	for _, attempt := range page.Attempts {
 		if err := w.Write([]string{
 			attempt.ID,
 			attempt.OccurredAt,
@@ -221,6 +224,8 @@ func writeFollowAuthAttemptCSV(ch *cmdutil.Helper, attempts []*ps.AuthAttempt, w
 			attempt.SourceIP,
 			attempt.DatabaseName,
 			attempt.BranchName,
+			page.NextCursor,
+			strconv.FormatBool(page.HasMore),
 		}); err != nil {
 			return err
 		}
@@ -280,12 +285,6 @@ func toAuthAttempts(attempts []*ps.AuthAttempt) []*authAttemptRow {
 
 func toAuthAttemptPage(page *ps.AuthAttemptPage) []*authAttemptRow {
 	rows := toAuthAttempts(page.Attempts)
-	if len(rows) == 0 {
-		return []*authAttemptRow{{
-			NextCursor: page.NextCursor,
-			HasMore:    page.HasMore,
-		}}
-	}
 	for _, row := range rows {
 		row.NextCursor = page.NextCursor
 		row.HasMore = page.HasMore

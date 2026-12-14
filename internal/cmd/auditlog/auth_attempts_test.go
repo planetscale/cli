@@ -700,8 +700,37 @@ func TestAuthAttemptsList_CSVIncludesCursor(t *testing.T) {
 	})
 	cmd.SetArgs([]string{"--start-at", "2026-07-22T11:00:00Z"})
 	c.Assert(cmd.Execute(), qt.IsNil)
+	c.Assert(buf.String(), qt.Contains, "id,occurred_at,outcome,username,source_ip,database,branch,next_cursor,has_more")
 	c.Assert(buf.String(), qt.Contains, "cursor-2")
 	c.Assert(buf.String(), qt.Contains, "aaa")
+}
+
+func TestAuthAttemptsList_EmptyCSV(t *testing.T) {
+	c := qt.New(t)
+
+	var buf bytes.Buffer
+	format := printer.CSV
+	p := printer.NewPrinter(&format)
+	p.SetResourceOutput(&buf)
+
+	svc := &mock.AuthAttemptsService{
+		ListFn: func(ctx context.Context, req *ps.ListAuthAttemptsRequest) (*ps.AuthAttemptPage, error) {
+			return &ps.AuthAttemptPage{NextCursor: "cursor-2", HasMore: true}, nil
+		},
+	}
+
+	cmd := ListAuthAttemptsCmd(&cmdutil.Helper{
+		Printer: p,
+		Config:  &config.Config{Organization: "my-org"},
+		Client: func() (*ps.Client, error) {
+			return &ps.Client{AuthAttempts: svc}, nil
+		},
+	})
+	cmd.SetArgs([]string{"--start-at", "2026-07-22T11:00:00Z"})
+	c.Assert(cmd.Execute(), qt.IsNil)
+	lines := strings.Split(strings.TrimSpace(buf.String()), "\n")
+	c.Assert(lines, qt.HasLen, 1)
+	c.Assert(lines[0], qt.Equals, "id,occurred_at,outcome,username,source_ip,database,branch,next_cursor,has_more")
 }
 
 func TestAuthAttemptsList_FollowCSVOneHeader(t *testing.T) {
@@ -752,9 +781,11 @@ func TestAuthAttemptsList_FollowCSVOneHeader(t *testing.T) {
 	err := cmd.Execute()
 	c.Assert(err, qt.Equals, context.Canceled)
 	c.Assert(calls, qt.Equals, 3)
-	c.Assert(strings.Count(buf.String(), "id,occurred_at,outcome"), qt.Equals, 1)
+	c.Assert(strings.Count(buf.String(), "id,occurred_at,outcome,username,source_ip,database,branch,next_cursor,has_more"), qt.Equals, 1)
 	c.Assert(buf.String(), qt.Contains, "aaa")
 	c.Assert(buf.String(), qt.Contains, "bbb")
+	c.Assert(buf.String(), qt.Contains, "cursor-2")
+	c.Assert(buf.String(), qt.Contains, "cursor-3")
 }
 
 func TestAuthAttemptsList_CursorAndStartAt(t *testing.T) {
