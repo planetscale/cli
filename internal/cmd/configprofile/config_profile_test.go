@@ -5,6 +5,8 @@ import (
 	"context"
 	"encoding/csv"
 	"encoding/json"
+	"net/http"
+	"net/http/httptest"
 	"strings"
 	"testing"
 	"time"
@@ -130,6 +132,49 @@ func TestConfigProfileCreateCmdOnlySendsChangedOptionalFlags(t *testing.T) {
 	cmd.SetArgs([]string{"app", "main", "metal", "--replicas", "0"})
 	c.Assert(cmd.Execute(), qt.IsNil)
 	c.Assert(svc.CreateFnInvoked, qt.IsTrue)
+}
+
+func TestConfigProfileDuplicateCmd(t *testing.T) {
+	c := qt.New(t)
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		c.Check(r.Method, qt.Equals, http.MethodPost)
+		c.Check(r.URL.Path, qt.Equals, "/v1/organizations/acme/databases/app/branches/main/configuration-profiles/metal/duplicate")
+		var body map[string]string
+		c.Check(json.NewDecoder(r.Body).Decode(&body), qt.IsNil)
+		c.Check(body, qt.DeepEquals, map[string]string{"name": "analytics"})
+
+		w.WriteHeader(http.StatusCreated)
+		_, _ = w.Write([]byte(`{"name":"analytics","cluster_size":"M1-10","replicas":2}`))
+	}))
+	t.Cleanup(server.Close)
+	client, err := ps.NewClient(ps.WithBaseURL(server.URL))
+	c.Assert(err, qt.IsNil)
+
+	var out bytes.Buffer
+	cmd := ConfigProfileCmd(configProfileTestHelper(client.NekiShardConfigurationProfiles, &out))
+	cmd.SetArgs([]string{"duplicate", "app", "main", "metal", "analytics"})
+	c.Assert(cmd.Execute(), qt.IsNil)
+
+	var profile ps.NekiShardConfigurationProfile
+	c.Assert(json.Unmarshal(out.Bytes(), &profile), qt.IsNil)
+	c.Assert(profile.Name, qt.Equals, "analytics")
+	c.Assert(profile.ClusterSize, qt.Equals, "M1-10")
+	c.Assert(profile.Replicas, qt.Equals, 2)
+}
+
+func TestConfigProfileDuplicateCmdMissingSource(t *testing.T) {
+	c := qt.New(t)
+	var out bytes.Buffer
+	svc := &mock.NekiShardConfigurationProfilesService{
+		DuplicateFn: func(context.Context, *ps.DuplicateNekiShardConfigurationProfileRequest) (*ps.NekiShardConfigurationProfile, error) {
+			return nil, &ps.Error{Code: ps.ErrNotFound}
+		},
+	}
+	cmd := DuplicateCmd(configProfileTestHelper(svc, &out))
+	cmd.SetArgs([]string{"app", "main", "metal", "analytics"})
+	c.Assert(cmd.Execute(), qt.ErrorMatches, `.*configuration profile .*metal.* does not exist.*`)
+	c.Assert(svc.DuplicateFnInvoked, qt.IsTrue)
+	c.Assert(out.String(), qt.Equals, "")
 }
 
 func TestConfigProfileReadOnlyReplicas(t *testing.T) {
