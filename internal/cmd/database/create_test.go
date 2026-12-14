@@ -410,6 +410,7 @@ func TestDatabase_CreateCmdPostgresWithMajorVersion(t *testing.T) {
 			c.Assert(req.Region, qt.Equals, "us-east")
 			c.Assert(req.Kind, qt.Equals, ps.DatabaseEnginePostgres)
 			c.Assert(req.MajorVersion, qt.Equals, "17")
+			c.Assert(req.MinorVersion, qt.Equals, "")
 
 			return res, nil
 		},
@@ -444,7 +445,7 @@ func TestDatabase_CreateCmdPostgresWithMajorVersion(t *testing.T) {
 	c.Assert(buf.String(), qt.JSONEquals, res)
 }
 
-func TestDatabase_CreateCmdNeki(t *testing.T) {
+func TestDatabase_CreateCmdNekiWithVersion(t *testing.T) {
 	c := qt.New(t)
 
 	var buf bytes.Buffer
@@ -463,6 +464,8 @@ func TestDatabase_CreateCmdNeki(t *testing.T) {
 			c.Assert(req.Name, qt.Equals, db)
 			c.Assert(req.Region, qt.Equals, "us-east")
 			c.Assert(req.Kind, qt.Equals, ps.DatabaseEngineNeki)
+			c.Assert(req.MajorVersion, qt.Equals, "19")
+			c.Assert(req.MinorVersion, qt.Equals, "0")
 
 			return res, nil
 		},
@@ -489,12 +492,32 @@ func TestDatabase_CreateCmdNeki(t *testing.T) {
 	}
 
 	cmd := CreateCmd(ch)
-	cmd.SetArgs([]string{db, "--region", "us-east", "--engine", "neki"})
+	cmd.SetArgs([]string{db, "--region", "us-east", "--engine", "neki", "--major-version", "19", "--minor-version", "0"})
 	err := cmd.Execute()
 
 	c.Assert(err, qt.IsNil)
 	c.Assert(svc.CreateFnInvoked, qt.IsTrue)
 	c.Assert(buf.String(), qt.JSONEquals, res)
+}
+
+func TestDatabase_CreateCmdRejectsUnsupportedMinorVersion(t *testing.T) {
+	tests := []struct {
+		name string
+		args []string
+		want string
+	}{
+		{"missing major", []string{"--engine", "neki"}, "--major-version is required with --minor-version"},
+		{"PostgreSQL", []string{"--engine", "postgresql", "--major-version", "18"}, "--minor-version is only supported for Neki databases"},
+		{"Vitess", []string{"--major-version", "18"}, "--minor-version is only supported for Neki databases"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			c := qt.New(t)
+			cmd := CreateCmd(&cmdutil.Helper{Config: &config.Config{}})
+			cmd.SetArgs(append([]string{"db", "--minor-version", "3"}, tt.args...))
+			c.Assert(cmd.Execute(), qt.ErrorMatches, tt.want)
+		})
+	}
 }
 
 func TestDatabase_CreateCmdCloudflareBilling(t *testing.T) {

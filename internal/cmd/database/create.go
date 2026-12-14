@@ -28,6 +28,7 @@ func CreateCmd(ch *cmdutil.Helper) *cobra.Command {
 		wait              bool
 		replicas          *int
 		majorVersion      string
+		minorVersion      string
 		minStorage        int64
 		maxStorage        int64
 		cloudflareBilling string
@@ -55,9 +56,16 @@ func CreateCmd(ch *cmdutil.Helper) *cobra.Command {
 				createReq.Replicas = flags.replicas
 			}
 
-			if flags.majorVersion != "" {
-				createReq.MajorVersion = flags.majorVersion
+			if flags.minorVersion != "" {
+				if flags.majorVersion == "" {
+					return fmt.Errorf("--major-version is required with --minor-version")
+				}
+				if engine != ps.DatabaseEngineNeki {
+					return fmt.Errorf("--minor-version is only supported for Neki databases")
+				}
 			}
+			createReq.MajorVersion = flags.majorVersion
+			createReq.MinorVersion = flags.minorVersion
 
 			if (cmd.Flags().Changed("min-storage") || cmd.Flags().Changed("max-storage")) && engine != ps.DatabaseEnginePostgres && engine != ps.DatabaseEngineNeki {
 				return fmt.Errorf("--min-storage and --max-storage are only supported for Postgres or Neki databases")
@@ -153,6 +161,7 @@ func CreateCmd(ch *cmdutil.Helper) *cobra.Command {
 	})
 
 	cmd.Flags().StringVar(&flags.majorVersion, "major-version", "", "For Postgres or Neki databases, the Postgres major version to use. Defaults to the latest available major version.")
+	cmd.Flags().StringVar(&flags.minorVersion, "minor-version", "", "For Neki databases, the PostgreSQL minor version to use. Requires --major-version.")
 	cmd.RegisterFlagCompletionFunc("major-version", func(cmd *cobra.Command, args []string, toComplete string) ([]cobra.Completion, cobra.ShellCompDirective) {
 		return []cobra.Completion{
 			cobra.CompletionWithDesc("17", "PostgreSQL 17"),
