@@ -606,3 +606,62 @@ func TestSSOResourceNextSteps(t *testing.T) {
 		"pscale org update --org acme --format json --idp-managed-roles=true",
 	})
 }
+
+func TestOrg_SSOChangesCmd(t *testing.T) {
+	c := qt.New(t)
+
+	var buf bytes.Buffer
+	format := printer.JSON
+	p := printer.NewPrinter(&format)
+	p.SetResourceOutput(&buf)
+
+	prev := "member"
+	svc := &mock.OrganizationSSOService{
+		ListChangesFn: func(ctx context.Context, req *ps.ListOrganizationSSOChangesRequest, opts ...ps.ListOption) ([]*ps.SSOChange, error) {
+			c.Assert(req.Organization, qt.Equals, "planetscale")
+			c.Assert(req.Kind, qt.Equals, "role")
+			c.Assert(req.ExcludeNoChanges, qt.IsTrue)
+			c.Assert(req.UserID, qt.Equals, "user_1")
+			return []*ps.SSOChange{{
+				ID:           "chg_1",
+				Kind:         "role",
+				Source:       "sso_login",
+				Outcome:      "changed",
+				PreviousRole: &prev,
+				User:         ps.SSOChangeUser{ID: "user_1", Email: "ada@example.com"},
+				CreatedAt:    time.Date(2021, 1, 14, 10, 19, 23, 0, time.UTC),
+			}}, nil
+		},
+	}
+
+	ch := &cmdutil.Helper{
+		Printer: p,
+		Config:  &config.Config{Organization: "planetscale"},
+		Client: func() (*ps.Client, error) {
+			return &ps.Client{OrganizationSSO: svc}, nil
+		},
+	}
+
+	cmd := SSOChangesCmd(ch)
+	cmd.SetArgs([]string{"--kind", "role", "--exclude-no-changes", "--user-id", "user_1"})
+	c.Assert(cmd.Execute(), qt.IsNil)
+	c.Assert(svc.ListChangesFnInvoked, qt.IsTrue)
+	c.Assert(buf.String(), qt.Contains, `"id": "chg_1"`)
+}
+
+func TestOrg_SSOChangesCmd_InvalidKind(t *testing.T) {
+	c := qt.New(t)
+
+	format := printer.JSON
+	p := printer.NewPrinter(&format)
+	cmd := SSOChangesCmd(&cmdutil.Helper{
+		Printer: p,
+		Config:  &config.Config{Organization: "planetscale"},
+		Client: func() (*ps.Client, error) {
+			return &ps.Client{OrganizationSSO: &mock.OrganizationSSOService{}}, nil
+		},
+	})
+	cmd.SetArgs([]string{"--kind", "nope"})
+	err := cmd.Execute()
+	c.Assert(err, qt.ErrorMatches, `--kind must be role or team`)
+}

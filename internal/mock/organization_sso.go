@@ -36,6 +36,9 @@ type OrganizationSSOService struct {
 
 	DeleteDomainFn        func(context.Context, *ps.OrganizationSSODomainRequest) error
 	DeleteDomainFnInvoked bool
+
+	ListChangesFn        func(context.Context, *ps.ListOrganizationSSOChangesRequest, ...ps.ListOption) ([]*ps.SSOChange, error)
+	ListChangesFnInvoked bool
 }
 
 func (s *OrganizationSSOService) Get(ctx context.Context, req *ps.OrganizationSSORequest) (*ps.OrganizationSSO, error) {
@@ -86,4 +89,9 @@ func (s *OrganizationSSOService) VerifyDomain(ctx context.Context, req *ps.Organ
 func (s *OrganizationSSOService) DeleteDomain(ctx context.Context, req *ps.OrganizationSSODomainRequest) error {
 	s.DeleteDomainFnInvoked = true
 	return s.DeleteDomainFn(ctx, req)
+}
+
+func (s *OrganizationSSOService) ListChanges(ctx context.Context, req *ps.ListOrganizationSSOChangesRequest, opts ...ps.ListOption) ([]*ps.SSOChange, error) {
+	s.ListChangesFnInvoked = true
+	return s.ListChangesFn(ctx, req, opts...)
 }

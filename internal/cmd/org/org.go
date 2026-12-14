@@ -1,6 +1,7 @@
 package org
 
 import (
+	"github.com/planetscale/cli/internal/cmd/approvalrequest"
 	"github.com/planetscale/cli/internal/cmdutil"
 	"github.com/planetscale/cli/internal/config"
 	ps "github.com/planetscale/cli/internal/planetscale"
@@ -23,6 +24,7 @@ func OrgCmd(ch *cmdutil.Helper) *cobra.Command {
 	cmd.AddCommand(CustomRoleCmd(ch))
 	cmd.AddCommand(SSOCmd(ch))
 	cmd.AddCommand(TeamCmd(ch))
+	cmd.AddCommand(approvalrequest.OrgCmd(ch))
 
 	return cmd
 }

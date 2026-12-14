@@ -133,7 +133,16 @@ pscale --org <org> database list --format json
    pscale org sso domain verify --org <org> --format json
    pscale org sso domain verify --org <org> --format json --wait
    pscale org sso domain delete <domain-id> --org <org> --format json --force
+   pscale org sso changes --org <org> --format json
+   pscale org sso changes --org <org> --format json --kind role --exclude-no-changes
+   pscale org sso changes --org <org> --format json --user-id <user-id>
    ```
+
+   `org sso changes` lists role and team changes from SSO sign-in and directory
+   sync in the last 90 days (cursor pagination: `--starting-after`,
+   `--ending-before`, `--limit`). `--kind` is `role` or `team`. Tokens need SSO
+   management and member read access; a signed-in member can pass their own
+   `--user-id`.
 
 Organization teams and team members:
 
@@ -152,18 +161,42 @@ pscale org team member remove <team> <email-or-id> --org <org> --format json --f
 
 Team identifiers may be IDs, names, or slugs. Team and membership deletion requires approval before using `--force`. SSO/directory-managed teams cannot be updated, deleted, or have members added or removed through the API.
 
+Organization and database approval requests (second-admin actions such as
+deleting a database). Cancel needs `--force` in JSON:
+
+```bash
+pscale org approval-request list --org <org> --format json
+pscale org approval-request cancel <id> --org <org> --format json --force
+pscale database approval-request list <database> --org <org> --format json
+pscale database approval-request cancel <database> <id> --org <org> --format json --force
+```
+
+Authentication attempts as a live NDJSON stream. One-shot JSON is
+`{data, next_cursor, has_more}`. `--cursor` cannot combine with `--start-at`.
+`--follow` keeps polling (5 requests/minute/org); without `--cursor` or
+`--start-at` it starts one minute ago. Rows appear about a minute after they
+are recorded.
+
+```bash
+pscale audit-log auth-attempts list --org <org> --format json --start-at 2026-07-22T11:00:00Z
+pscale audit-log auth-attempts list --org <org> --format json --cursor <next_cursor>
+pscale audit-log auth-attempts list --org <org> --format json --follow
+```
+
 5. **Discover resources** before SQL:
 
    ```bash
    pscale database list --org <org> --format json
    pscale database regions list <database> --org <org> --format json
    pscale database read-only-regions list <database> --org <org> --format json
+   pscale database event list <database> --org <org> --format json --type branch.ready
    pscale branch list <database> --org <org> --format json
    ```
 
    `database regions list` returns the regions available to that database for
    its engine. `database read-only-regions list` returns configured Vitess
-   read-only regions for the database's default branch.
+   read-only regions for the database's default branch. `database event list`
+   requires `--type` (webhook event names; see `pscale webhook event-types`).
 
 6. **Query** (read-only default):
 
@@ -496,6 +529,8 @@ Ask the user for the source password; do not invent credentials. `--dry-run` che
 ```bash
 pscale keyspace list <database> <branch> --org <org> --format json
 pscale keyspace show <database> <branch> <keyspace> --org <org> --format json
+pscale keyspace approval-request list <database> <branch> <keyspace> --org <org> --format json
+pscale keyspace approval-request cancel <database> <branch> <keyspace> <id> --org <org> --format json --force
 pscale size cluster list --org <org> --format json --external
 pscale keyspace create-external <database> <branch> <keyspace> --org <org> --format json \
   --host <host> --source-database <remote-db> --username <user> --password <password> \

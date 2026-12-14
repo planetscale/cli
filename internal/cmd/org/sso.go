@@ -28,6 +28,7 @@ func SSOCmd(ch *cmdutil.Helper) *cobra.Command {
 	cmd.AddCommand(SSOConfigureCmd(ch))
 	cmd.AddCommand(SSODirectoryCmd(ch))
 	cmd.AddCommand(SSODomainCmd(ch))
+	cmd.AddCommand(SSOChangesCmd(ch))
 
 	return cmd
 }

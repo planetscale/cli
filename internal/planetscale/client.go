@@ -52,6 +52,8 @@ type Client struct {
 
 	AuditLogs                      AuditLogsService
 	AuthAttemptExports             AuthAttemptExportsService
+	AuthAttempts                   AuthAttemptsService
+	ApprovalRequests               ApprovalRequestsService
 	BackupPolicies                 BackupPoliciesService
 	Backups                        BackupsService
 	BranchInfrastructure           BranchInfrastructureService
@@ -60,6 +62,7 @@ type Client struct {
 	DatabaseBranches               DatabaseBranchesService
 	Databases                      DatabasesService
 	DeployRequests                 DeployRequestsService
+	Events                         EventsService
 	InsightsAgent                  InsightsAgentService
 	Invoices                       InvoicesService
 	Keyspaces                      KeyspacesService
@@ -135,6 +138,16 @@ func WithStartingAfter(startingAfter string) ListOption {
 	return func(opt *ListOptions) error {
 		if startingAfter != "" {
 			opt.URLValues.Set("starting_after", startingAfter)
+		}
+		return nil
+	}
+}
+
+// WithEndingBefore returns a ListOption that sets the "ending_before" URL parameter.
+func WithEndingBefore(endingBefore string) ListOption {
+	return func(opt *ListOptions) error {
+		if endingBefore != "" {
+			opt.URLValues.Set("ending_before", endingBefore)
 		}
 		return nil
 	}
@@ -372,6 +385,8 @@ func NewClient(opts ...ClientOption) (*Client, error) {
 	c.client.CheckRedirect = SameHostCheckRedirect(c.baseURL.Hostname())
 
 	c.AuditLogs = &auditlogsService{client: c}
+	c.AuthAttempts = &authAttemptsService{client: c}
+	c.ApprovalRequests = &approvalRequestsService{client: c}
 	c.AuthAttemptExports = &authAttemptExportsService{client: c}
 	c.BackupPolicies = &backupPoliciesService{client: c}
 	c.Backups = &backupsService{client: c}
@@ -381,6 +396,7 @@ func NewClient(opts ...ClientOption) (*Client, error) {
 	c.DatabaseBranches = &databaseBranchesService{client: c}
 	c.Databases = &databasesService{client: c}
 	c.DeployRequests = &deployRequestsService{client: c}
+	c.Events = &eventsService{client: c}
 	c.InsightsAgent = &insightsAgentService{client: c}
 	c.Invoices = &invoicesService{client: c}
 	c.Keyspaces = &keyspacesService{client: c}
