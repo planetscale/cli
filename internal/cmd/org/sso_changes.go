@@ -89,6 +89,7 @@ type ssoChange struct {
 	Source        string `header:"source" json:"source"`
 	Outcome       string `header:"outcome" json:"outcome"`
 	User          string `header:"user" json:"user"`
+	Team          string `header:"team" json:"team"`
 	PreviousRole  string `header:"previous_role" json:"previous_role"`
 	ResultingRole string `header:"resulting_role" json:"resulting_role"`
 	NoChanges     bool   `header:"no_changes" json:"no_changes"`
@@ -112,6 +113,13 @@ func ssoChangeString(v *string) string {
 	return *v
 }
 
+func ssoChangeTeam(team *ps.SSOChangeTeam) string {
+	if team == nil || team.Name == "" {
+		return "-"
+	}
+	return team.Name
+}
+
 func toSSOChange(change *ps.SSOChange) *ssoChange {
 	user := change.User.Email
 	if user == "" {
@@ -123,6 +131,7 @@ func toSSOChange(change *ps.SSOChange) *ssoChange {
 		Source:        change.Source,
 		Outcome:       change.Outcome,
 		User:          user,
+		Team:          ssoChangeTeam(change.Team),
 		PreviousRole:  ssoChangeString(change.PreviousRole),
 		ResultingRole: ssoChangeString(change.ResultingRole),
 		NoChanges:     change.NoChanges,

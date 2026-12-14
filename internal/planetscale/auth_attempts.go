@@ -99,7 +99,7 @@ func (s *authAttemptsService) List(ctx context.Context, listReq *ListAuthAttempt
 		return nil, s.client.handleResponse(ctx, res, nil)
 	}
 
-	page := &AuthAttemptPage{}
+	page := &AuthAttemptPage{Attempts: []*AuthAttempt{}}
 	scanner := bufio.NewScanner(res.Body)
 	scanner.Buffer(nil, 1024*1024)
 

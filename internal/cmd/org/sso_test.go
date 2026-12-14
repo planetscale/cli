@@ -649,6 +649,39 @@ func TestOrg_SSOChangesCmd(t *testing.T) {
 	c.Assert(buf.String(), qt.Contains, `"id": "chg_1"`)
 }
 
+func TestOrg_SSOChangesCmd_TeamColumn(t *testing.T) {
+	c := qt.New(t)
+
+	var buf bytes.Buffer
+	format := printer.Human
+	p := printer.NewPrinter(&format)
+	p.SetResourceOutput(&buf)
+
+	svc := &mock.OrganizationSSOService{
+		ListChangesFn: func(ctx context.Context, req *ps.ListOrganizationSSOChangesRequest, opts ...ps.ListOption) ([]*ps.SSOChange, error) {
+			return []*ps.SSOChange{{
+				ID:      "chg_2",
+				Kind:    "team_added",
+				Source:  "directory_sync",
+				Outcome: "changed",
+				User:    ps.SSOChangeUser{Email: "ada@example.com"},
+				Team:    &ps.SSOChangeTeam{ID: "team_1", Name: "platform", Slug: "platform"},
+			}}, nil
+		},
+	}
+
+	cmd := SSOChangesCmd(&cmdutil.Helper{
+		Printer: p,
+		Config:  &config.Config{Organization: "planetscale"},
+		Client: func() (*ps.Client, error) {
+			return &ps.Client{OrganizationSSO: svc}, nil
+		},
+	})
+	c.Assert(cmd.Execute(), qt.IsNil)
+	c.Assert(buf.String(), qt.Contains, "platform")
+	c.Assert(buf.String(), qt.Contains, "team_added")
+}
+
 func TestOrg_SSOChangesCmd_InvalidKind(t *testing.T) {
 	c := qt.New(t)
 

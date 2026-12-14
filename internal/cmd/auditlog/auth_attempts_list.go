@@ -2,6 +2,7 @@ package auditlog
 
 import (
 	"context"
+	"encoding/csv"
 	"encoding/json"
 	"fmt"
 	"time"
@@ -91,15 +92,16 @@ func runListAuthAttempts(cmd *cobra.Command, ch *cmdutil.Helper, cursor, startAt
 			return err
 		}
 		end()
-		return printAuthAttemptPage(ch, page, false)
+		return printAuthAttemptPage(ch, page, false, nil)
 	}
 
+	var csvHeader bool
 	for {
 		page, err := fetchAuthAttempts(ctx, client, org, cursor, startAt, limit)
 		if err != nil {
 			return err
 		}
-		if err := printAuthAttemptPage(ch, page, true); err != nil {
+		if err := printAuthAttemptPage(ch, page, true, &csvHeader); err != nil {
 			return err
 		}
 		cursor = page.NextCursor
@@ -146,7 +148,7 @@ func waitFollow(ctx context.Context, wait time.Duration) error {
 	}
 }
 
-func printAuthAttemptPage(ch *cmdutil.Helper, page *ps.AuthAttemptPage, follow bool) error {
+func printAuthAttemptPage(ch *cmdutil.Helper, page *ps.AuthAttemptPage, follow bool, csvHeader *bool) error {
 	if follow {
 		switch ch.Printer.Format() {
 		case printer.JSON:
@@ -159,10 +161,7 @@ func printAuthAttemptPage(ch *cmdutil.Helper, page *ps.AuthAttemptPage, follow b
 			}
 			return nil
 		case printer.CSV:
-			if len(page.Attempts) == 0 {
-				return nil
-			}
-			return ch.Printer.PrintResource(toAuthAttempts(page.Attempts))
+			return writeFollowAuthAttemptCSV(ch, page.Attempts, csvHeader)
 		default:
 			for _, attempt := range page.Attempts {
 				ch.Printer.Printf("%s %s %s %s %s/%s\n",
@@ -181,20 +180,53 @@ func printAuthAttemptPage(ch *cmdutil.Helper, page *ps.AuthAttemptPage, follow b
 	}
 
 	if ch.Printer.Format() == printer.JSON {
+		data := page.Attempts
+		if data == nil {
+			data = []*ps.AuthAttempt{}
+		}
 		return ch.Printer.PrintJSON(authAttemptListJSON{
-			Data:       page.Attempts,
+			Data:       data,
 			NextCursor: page.NextCursor,
 			HasMore:    page.HasMore,
 		})
 	}
 
-	if err := ch.Printer.PrintResource(toAuthAttempts(page.Attempts)); err != nil {
+	rows := toAuthAttemptPage(page)
+	if err := ch.Printer.PrintResource(rows); err != nil {
 		return err
 	}
 	if ch.Printer.Format() == printer.Human && page.HasMore {
 		ch.Printer.Printf("More results: pass --cursor %s\n", page.NextCursor)
 	}
 	return nil
+}
+
+func writeFollowAuthAttemptCSV(ch *cmdutil.Helper, attempts []*ps.AuthAttempt, wroteHeader *bool) error {
+	if len(attempts) == 0 {
+		return nil
+	}
+	w := csv.NewWriter(ch.Printer.ResourceOutput())
+	if wroteHeader != nil && !*wroteHeader {
+		if err := w.Write([]string{"id", "occurred_at", "outcome", "username", "source_ip", "database", "branch"}); err != nil {
+			return err
+		}
+		*wroteHeader = true
+	}
+	for _, attempt := range attempts {
+		if err := w.Write([]string{
+			attempt.ID,
+			attempt.OccurredAt,
+			attempt.Outcome,
+			attempt.Username,
+			attempt.SourceIP,
+			attempt.DatabaseName,
+			attempt.BranchName,
+		}); err != nil {
+			return err
+		}
+	}
+	w.Flush()
+	return w.Error()
 }
 
 type authAttemptListJSON struct {
@@ -211,6 +243,8 @@ type authAttemptRow struct {
 	SourceIP   string `header:"source_ip" json:"source_ip"`
 	Database   string `header:"database" json:"database"`
 	Branch     string `header:"branch" json:"branch"`
+	NextCursor string `header:"next_cursor" json:"next_cursor"`
+	HasMore    bool   `header:"has_more" json:"has_more"`
 
 	orig *ps.AuthAttempt
 }
@@ -242,4 +276,19 @@ func toAuthAttempts(attempts []*ps.AuthAttempt) []*authAttemptRow {
 		out = append(out, toAuthAttempt(attempt))
 	}
 	return out
+}
+
+func toAuthAttemptPage(page *ps.AuthAttemptPage) []*authAttemptRow {
+	rows := toAuthAttempts(page.Attempts)
+	if len(rows) == 0 {
+		return []*authAttemptRow{{
+			NextCursor: page.NextCursor,
+			HasMore:    page.HasMore,
+		}}
+	}
+	for _, row := range rows {
+		row.NextCursor = page.NextCursor
+		row.HasMore = page.HasMore
+	}
+	return rows
 }
