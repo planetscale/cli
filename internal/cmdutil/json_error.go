@@ -63,7 +63,11 @@ func GlobalJSONError(err error) JSONErrorResponse {
 			status = "action_required"
 		}
 	}
-	if perr, ok := errors.AsType[*planetscale.Error](err); ok {
+	if perr, ok := err.(*planetscale.Error); ok {
+		apiCode = perr.APICode
+	} else if perr, ok := errors.AsType[*planetscale.Error](err); ok && perr.APICode == "device_bound_token_required" {
+		// Wrapped API errors otherwise keep their message-based classification;
+		// this one is surfaced regardless because the fix is always to log in.
 		apiCode = perr.APICode
 	}
 

@@ -277,6 +277,19 @@ func TestGlobalJSONErrorDeviceBoundTokenRequired(t *testing.T) {
 	}
 }
 
+func TestGlobalJSONErrorWrappedAPIErrorKeepsMessageClassification(t *testing.T) {
+	err := fmt.Errorf("fetching report section %q: %w", "cpu", &planetscale.Error{
+		Code:    planetscale.ErrNotFound,
+		APICode: "not_found",
+	})
+	err = fmt.Errorf("%w: branch does not exist", err)
+	resp := GlobalJSONError(err)
+
+	if resp.Code() != "NOT_FOUND" {
+		t.Fatalf("code = %q, want NOT_FOUND", resp.Code())
+	}
+}
+
 func TestGlobalJSONErrorPreservesOtherAPICodes(t *testing.T) {
 	resp := GlobalJSONError(&planetscale.Error{
 		APICode: "unprocessable",
