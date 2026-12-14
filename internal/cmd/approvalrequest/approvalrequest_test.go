@@ -194,3 +194,51 @@ func TestKeyspace_ListAndCancel(t *testing.T) {
 	c.Assert(cancel.Execute(), qt.IsNil)
 	c.Assert(svc.CancelKeyspaceFnInvoked, qt.IsTrue)
 }
+
+func TestDatabase_ListRejectsExtraArguments(t *testing.T) {
+	c := qt.New(t)
+
+	format := printer.JSON
+	p := printer.NewPrinter(&format)
+	p.SetResourceOutput(new(bytes.Buffer))
+
+	svc := &mock.ApprovalRequestsService{}
+
+	cmd := DatabaseCmd(&cmdutil.Helper{
+		Printer: p,
+		Config:  &config.Config{Organization: "planetscale"},
+		Client: func() (*ps.Client, error) {
+			return &ps.Client{ApprovalRequests: svc}, nil
+		},
+	})
+	cmd.SetArgs([]string{"list", "app", "main"})
+	c.Assert(cmd.Execute(), qt.IsNotNil)
+	c.Assert(svc.ListDatabaseFnInvoked, qt.IsFalse)
+	c.Assert(svc.ListKeyspaceFnInvoked, qt.IsFalse)
+}
+
+func TestOrg_CancelCSV(t *testing.T) {
+	c := qt.New(t)
+
+	var buf bytes.Buffer
+	format := printer.CSV
+	p := printer.NewPrinter(&format)
+	p.SetResourceOutput(&buf)
+
+	svc := &mock.ApprovalRequestsService{
+		CancelOrganizationFn: func(ctx context.Context, req *ps.CancelOrganizationApprovalRequestRequest) error {
+			return nil
+		},
+	}
+
+	cmd := OrgCmd(&cmdutil.Helper{
+		Printer: p,
+		Config:  &config.Config{Organization: "planetscale"},
+		Client: func() (*ps.Client, error) {
+			return &ps.Client{ApprovalRequests: svc}, nil
+		},
+	})
+	cmd.SetArgs([]string{"cancel", "apr_1", "--force", "--org", "planetscale"})
+	c.Assert(cmd.Execute(), qt.IsNil)
+	c.Assert(buf.String(), qt.Contains, "apr_1")
+}

@@ -1,6 +1,7 @@
 package approvalrequest
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 
@@ -9,6 +10,25 @@ import (
 	"github.com/planetscale/cli/internal/printer"
 	"github.com/spf13/cobra"
 )
+
+type scope int
+
+const (
+	organizationScope scope = iota
+	databaseScope
+	keyspaceScope
+)
+
+func (s scope) argNames() []string {
+	switch s {
+	case databaseScope:
+		return []string{"database"}
+	case keyspaceScope:
+		return []string{"database", "branch", "keyspace"}
+	default:
+		return nil
+	}
+}
 
 // OrgCmd manages organization-level approval requests.
 func OrgCmd(ch *cmdutil.Helper) *cobra.Command {
@@ -25,8 +45,8 @@ organization admin.`,
 	cmd.PersistentFlags().StringVar(&ch.Config.Organization, "org", ch.Config.Organization, "The organization for the current user")
 	cmd.MarkPersistentFlagRequired("org")
 
-	cmd.AddCommand(listCmd(ch, "list", cobra.NoArgs))
-	cmd.AddCommand(cancelCmd(ch, "cancel <id>", cmdutil.RequiredArgs("id"), func(args []string) string { return args[0] }))
+	cmd.AddCommand(listCmd(ch, organizationScope))
+	cmd.AddCommand(cancelCmd(ch, organizationScope))
 	return cmd
 }
 
@@ -42,8 +62,8 @@ pending requests and cancel one you created, or any request if you are an
 organization admin.`,
 	}
 
-	cmd.AddCommand(listCmd(ch, "list <database>", cmdutil.RequiredArgs("database")))
-	cmd.AddCommand(cancelCmd(ch, "cancel <database> <id>", cmdutil.RequiredArgs("database", "id"), func(args []string) string { return args[1] }))
+	cmd.AddCommand(listCmd(ch, databaseScope))
+	cmd.AddCommand(cancelCmd(ch, databaseScope))
 	return cmd
 }
 
@@ -60,23 +80,32 @@ one you created, or any request if you are a database admin.
 This command is only supported for Vitess databases.`,
 	}
 
-	cmd.AddCommand(listCmd(ch, "list <database> <branch> <keyspace>", cmdutil.RequiredArgs("database", "branch", "keyspace")))
-	cmd.AddCommand(cancelCmd(ch, "cancel <database> <branch> <keyspace> <id>", cmdutil.RequiredArgs("database", "branch", "keyspace", "id"), func(args []string) string { return args[3] }))
+	cmd.AddCommand(listCmd(ch, keyspaceScope))
+	cmd.AddCommand(cancelCmd(ch, keyspaceScope))
 	return cmd
 }
 
-func listCmd(ch *cmdutil.Helper, use string, args cobra.PositionalArgs) *cobra.Command {
+func usage(verb string, names []string) string {
+	use := verb
+	for _, name := range names {
+		use += " <" + name + ">"
+	}
+	return use
+}
+
+func listCmd(ch *cmdutil.Helper, s scope) *cobra.Command {
 	var flags struct {
 		page    int
 		perPage int
 	}
 
+	names := s.argNames()
 	cmd := &cobra.Command{
-		Use:     use,
+		Use:     usage("list", names),
 		Short:   "List open approval requests",
 		Aliases: []string{"ls"},
-		Args:    args,
-		RunE: func(cmd *cobra.Command, cmdArgs []string) error {
+		Args:    cmdutil.ExactArgs(names...),
+		RunE: func(cmd *cobra.Command, args []string) error {
 			ctx := cmd.Context()
 			org := ch.Config.Organization
 
@@ -88,32 +117,18 @@ func listCmd(ch *cmdutil.Helper, use string, args cobra.PositionalArgs) *cobra.C
 			end := ch.Printer.PrintProgress(fmt.Sprintf("Fetching approval requests for %s...", printer.BoldBlue(org)))
 			defer end()
 
-			var requests []*ps.ApprovalRequest
-			switch len(cmdArgs) {
-			case 0:
-				requests, err = client.ApprovalRequests.ListOrganization(ctx, &ps.ListOrganizationApprovalRequestsRequest{
-					Organization: org,
-				}, ps.WithPage(flags.page), ps.WithPerPage(flags.perPage))
-			case 1:
-				requests, err = client.ApprovalRequests.ListDatabase(ctx, &ps.ListDatabaseApprovalRequestsRequest{
-					Organization: org,
-					Database:     cmdArgs[0],
-				}, ps.WithPage(flags.page), ps.WithPerPage(flags.perPage))
-			default:
-				requests, err = client.ApprovalRequests.ListKeyspace(ctx, &ps.ListKeyspaceApprovalRequestsRequest{
-					Organization: org,
-					Database:     cmdArgs[0],
-					Branch:       cmdArgs[1],
-					Keyspace:     cmdArgs[2],
-				}, ps.WithPage(flags.page), ps.WithPerPage(flags.perPage))
-			}
+			requests, err := list(ctx, client, s, org, args, ps.WithPage(flags.page), ps.WithPerPage(flags.perPage))
 			if err != nil {
-				return notFound(ch, err, cmdArgs)
+				return notFound(ch, err, s, args, "")
 			}
 			end()
 
 			if len(requests) == 0 && ch.Printer.Format() == printer.Human {
-				ch.Printer.Println("No open approval requests.")
+				if flags.page > 1 {
+					ch.Printer.Printf("No open approval requests on page %d.\n", flags.page)
+				} else {
+					ch.Printer.Println("No open approval requests.")
+				}
 				return nil
 			}
 
@@ -126,18 +141,40 @@ func listCmd(ch *cmdutil.Helper, use string, args cobra.PositionalArgs) *cobra.C
 	return cmd
 }
 
-func cancelCmd(ch *cmdutil.Helper, use string, args cobra.PositionalArgs, idFromArgs func([]string) string) *cobra.Command {
+func list(ctx context.Context, client *ps.Client, s scope, org string, args []string, opts ...ps.ListOption) ([]*ps.ApprovalRequest, error) {
+	switch s {
+	case databaseScope:
+		return client.ApprovalRequests.ListDatabase(ctx, &ps.ListDatabaseApprovalRequestsRequest{
+			Organization: org,
+			Database:     args[0],
+		}, opts...)
+	case keyspaceScope:
+		return client.ApprovalRequests.ListKeyspace(ctx, &ps.ListKeyspaceApprovalRequestsRequest{
+			Organization: org,
+			Database:     args[0],
+			Branch:       args[1],
+			Keyspace:     args[2],
+		}, opts...)
+	default:
+		return client.ApprovalRequests.ListOrganization(ctx, &ps.ListOrganizationApprovalRequestsRequest{
+			Organization: org,
+		}, opts...)
+	}
+}
+
+func cancelCmd(ch *cmdutil.Helper, s scope) *cobra.Command {
 	var force bool
 
+	names := append(s.argNames(), "id")
 	cmd := &cobra.Command{
-		Use:     use,
+		Use:     usage("cancel", names),
 		Short:   "Cancel an open approval request",
 		Aliases: []string{"rm"},
-		Args:    args,
-		RunE: func(cmd *cobra.Command, cmdArgs []string) error {
+		Args:    cmdutil.ExactArgs(names...),
+		RunE: func(cmd *cobra.Command, args []string) error {
 			ctx := cmd.Context()
 			org := ch.Config.Organization
-			id := idFromArgs(cmdArgs)
+			scopeArgs, id := args[:len(args)-1], args[len(args)-1]
 
 			if !force {
 				if err := ch.Printer.ConfirmCommand(id, "cancel approval request", "cancellation of approval request"); err != nil {
@@ -153,29 +190,8 @@ func cancelCmd(ch *cmdutil.Helper, use string, args cobra.PositionalArgs, idFrom
 			end := ch.Printer.PrintProgress(fmt.Sprintf("Cancelling approval request %s...", printer.BoldBlue(id)))
 			defer end()
 
-			switch len(cmdArgs) {
-			case 1:
-				err = client.ApprovalRequests.CancelOrganization(ctx, &ps.CancelOrganizationApprovalRequestRequest{
-					Organization: org,
-					ID:           id,
-				})
-			case 2:
-				err = client.ApprovalRequests.CancelDatabase(ctx, &ps.CancelDatabaseApprovalRequestRequest{
-					Organization: org,
-					Database:     cmdArgs[0],
-					ID:           id,
-				})
-			default:
-				err = client.ApprovalRequests.CancelKeyspace(ctx, &ps.CancelKeyspaceApprovalRequestRequest{
-					Organization: org,
-					Database:     cmdArgs[0],
-					Branch:       cmdArgs[1],
-					Keyspace:     cmdArgs[2],
-					ID:           id,
-				})
-			}
-			if err != nil {
-				return notFound(ch, err, cmdArgs)
+			if err := cancel(ctx, client, s, org, scopeArgs, id); err != nil {
+				return notFound(ch, err, s, scopeArgs, id)
 			}
 			end()
 
@@ -184,10 +200,7 @@ func cancelCmd(ch *cmdutil.Helper, use string, args cobra.PositionalArgs, idFrom
 				return nil
 			}
 
-			return ch.Printer.PrintResource(map[string]string{
-				"result": "approval request cancelled",
-				"id":     id,
-			})
+			return ch.Printer.PrintResource(&cancelResult{Result: "approval request cancelled", ID: id})
 		},
 	}
 
@@ -195,28 +208,64 @@ func cancelCmd(ch *cmdutil.Helper, use string, args cobra.PositionalArgs, idFrom
 	return cmd
 }
 
-func notFound(ch *cmdutil.Helper, err error, args []string) error {
-	switch cmdutil.ErrCode(err) {
-	case ps.ErrNotFound:
-		switch len(args) {
-		case 0:
-			return fmt.Errorf("organization %s does not exist, or approval requests are unavailable", printer.BoldBlue(ch.Config.Organization))
-		case 1:
-			return fmt.Errorf("database %s does not exist in organization %s, or the approval request was not found",
-				printer.BoldBlue(args[0]), printer.BoldBlue(ch.Config.Organization))
-		case 2:
-			return fmt.Errorf("approval request %s does not exist in database %s (organization: %s)",
-				printer.BoldBlue(args[1]), printer.BoldBlue(args[0]), printer.BoldBlue(ch.Config.Organization))
-		case 3:
-			return fmt.Errorf("keyspace %s does not exist on %s/%s, or approval requests are unavailable (organization: %s)",
-				printer.BoldBlue(args[2]), printer.BoldBlue(args[0]), printer.BoldBlue(args[1]), printer.BoldBlue(ch.Config.Organization))
-		default:
-			return fmt.Errorf("approval request %s does not exist on %s/%s/%s (organization: %s)",
-				printer.BoldBlue(args[3]), printer.BoldBlue(args[0]), printer.BoldBlue(args[1]), printer.BoldBlue(args[2]), printer.BoldBlue(ch.Config.Organization))
-		}
+func cancel(ctx context.Context, client *ps.Client, s scope, org string, args []string, id string) error {
+	switch s {
+	case databaseScope:
+		return client.ApprovalRequests.CancelDatabase(ctx, &ps.CancelDatabaseApprovalRequestRequest{
+			Organization: org,
+			Database:     args[0],
+			ID:           id,
+		})
+	case keyspaceScope:
+		return client.ApprovalRequests.CancelKeyspace(ctx, &ps.CancelKeyspaceApprovalRequestRequest{
+			Organization: org,
+			Database:     args[0],
+			Branch:       args[1],
+			Keyspace:     args[2],
+			ID:           id,
+		})
 	default:
+		return client.ApprovalRequests.CancelOrganization(ctx, &ps.CancelOrganizationApprovalRequestRequest{
+			Organization: org,
+			ID:           id,
+		})
+	}
+}
+
+func notFound(ch *cmdutil.Helper, err error, s scope, args []string, id string) error {
+	if cmdutil.ErrCode(err) != ps.ErrNotFound {
 		return cmdutil.HandleError(err)
 	}
+
+	org := printer.BoldBlue(ch.Config.Organization)
+	switch s {
+	case databaseScope:
+		if id != "" {
+			return fmt.Errorf("approval request %s does not exist in database %s (organization: %s)", printer.BoldBlue(id), printer.BoldBlue(args[0]), org)
+		}
+		return fmt.Errorf("database %s does not exist in organization %s", printer.BoldBlue(args[0]), org)
+	case keyspaceScope:
+		if id != "" {
+			return fmt.Errorf("approval request %s does not exist on %s/%s/%s (organization: %s)",
+				printer.BoldBlue(id), printer.BoldBlue(args[0]), printer.BoldBlue(args[1]), printer.BoldBlue(args[2]), org)
+		}
+		return fmt.Errorf("keyspace %s does not exist on %s/%s, or approval requests are unavailable (organization: %s)",
+			printer.BoldBlue(args[2]), printer.BoldBlue(args[0]), printer.BoldBlue(args[1]), org)
+	default:
+		if id != "" {
+			return fmt.Errorf("approval request %s does not exist in organization %s", printer.BoldBlue(id), org)
+		}
+		return fmt.Errorf("organization %s does not exist, or approval requests are unavailable", org)
+	}
+}
+
+type cancelResult struct {
+	Result string `header:"result" json:"result"`
+	ID     string `header:"id" json:"id"`
+}
+
+func (r *cancelResult) MarshalCSVValue() interface{} {
+	return []*cancelResult{r}
 }
 
 type approvalRequest struct {
