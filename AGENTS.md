@@ -386,8 +386,12 @@ pscale insights agent runs <database> <branch> --org <org> --format json        
 pscale insights agent runs show <database> <branch> <number> --org <org> --format json    # one run with its stages and pull request
 pscale insights agent runs create <database> <branch> --org <org> --format json --force --fingerprint <fingerprint> --keyspace <keyspace>  # review up to 5 slow queries
 pscale insights agent runs create <database> <branch> --org <org> --format json --force --schema-recommendation <number>  # implement up to 5 recommendations
+pscale insights agent runs create <database> <branch> --org <org> --format json --force --branch-tuning  # suggest cluster size, replica, and parameter changes
 pscale insights agent runs cancel <database> <branch> <number> --org <org> --format json --force
 pscale insights agent runs feedback <database> <branch> <number> --org <org> --format json --rating not_useful --reason too_risky --note "..."  # rate a completed run; --reason and --note optional
+pscale insights agent suggestions <database> <branch> <number> --org <org> --format json  # a branch tuning run's suggestions
+pscale insights agent suggestions accept <database> <branch> <number> <id>... --org <org> --format json --force
+pscale insights agent suggestions dismiss <database> <branch> <number> <id> --org <org> --format json --force
 pscale insights agent schedules <database> <branch> --org <org> --format json
 pscale insights agent schedules update <database> <branch> <run-type> --org <org> --format json --enabled --frequency week --day-of-week 1 --time 03:00 --time-zone UTC
 pscale branch query-patterns list <database> <branch> --org <org> --format json
@@ -398,6 +402,8 @@ pscale branch query-patterns delete <database> <branch> <report-id> --org <org> 
 `queries show` takes an individual execution/sample `id`; `queries samples` and `queries summary` take a query `fingerprint`. These identifiers are not interchangeable. `queries summary` requires the keyspace from the queries list and accepts `--period`, or a paired `--from`/`--to` ISO 8601 range.
 
 To fix a slow query or schema recommendation, offer `pscale insights agent runs create` with its `--fingerprint` and `--keyspace`, or `--schema-recommendation <number>`. Runs may open a pull request, so ask the user first, then pass `--force`.
+
+Branch tuning (`runs create --branch-tuning`) suggests cluster size, replica, and parameter changes. Accepting suggestions queues branch changes that may restart the database, so ask the user first, then pass `--force`.
 
 `branch query-patterns download` generates a new report, waits, and writes CSV. Use list/show/delete for reports that already exist.
 

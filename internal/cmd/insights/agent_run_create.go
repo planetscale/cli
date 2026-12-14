@@ -1,7 +1,6 @@
 package insights
 
 import (
-	"errors"
 	"fmt"
 	"os"
 
@@ -20,33 +19,44 @@ func AgentRunCreateCmd(ch *cmdutil.Helper) *cobra.Command {
 		fingerprints          []string
 		keyspace              string
 		schemaRecommendations []int
+		branchTuning          bool
 		force                 bool
 	}
 
 	cmd := &cobra.Command{
 		Use:   "create <database> <branch>",
-		Short: "Start an Insights Agent run that reviews slow queries or implements schema recommendations",
-		Long: `Start an Insights Agent run on a branch. The database needs a connected
-repository, and the agent opens a pull request against it with the changes it
-makes.
+		Short: "Start an Insights Agent run that reviews slow queries, implements schema recommendations, or tunes a branch",
+		Long: `Start an Insights Agent run on a branch.
 
 Pass up to five slow query fingerprints with --fingerprint and their --keyspace
 to review slow queries, or up to five schema recommendation numbers with
 --schema-recommendation to implement them. Find fingerprints with
 "pscale insights queries" and recommendation numbers with
-"pscale insights recommendations".
+"pscale insights recommendations". These runs need a repository connected to
+the database, and the agent opens a pull request against it with the changes
+it makes.
+
+Pass --branch-tuning to review the branch's load over the last 7 days and
+suggest cluster size, replica, and parameter changes. A branch tuning run needs
+no repository and opens no pull request. Nothing changes until you accept a
+suggestion with "pscale insights agent suggestions accept".
 
 The command asks for confirmation before starting a run. Pass --force to skip it.`,
 		Example: `  pscale insights agent runs create mydb main --org myorg --fingerprint 59801dae501c --keyspace mydb
   pscale insights agent runs create mydb main --org myorg --schema-recommendation 3,4
-  pscale insights agent runs create mydb main --org myorg --schema-recommendation 3 --force --format json`,
+  pscale insights agent runs create mydb main --org myorg --schema-recommendation 3 --force --format json
+  pscale insights agent runs create mydb main --org myorg --branch-tuning`,
 		Args: cmdutil.RequiredArgs("database", "branch"),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			ctx := cmd.Context()
 			database, branch := args[0], args[1]
 
 			if !flags.force {
-				if err := confirmAgentRun(ch); err != nil {
+				prompt := "Start an Insights Agent run? The agent may open a pull request."
+				if flags.branchTuning {
+					prompt = "Start a branch tuning run? Nothing changes until you accept a suggestion."
+				}
+				if err := confirmAction(ch, "start an Insights Agent run", prompt); err != nil {
 					return err
 				}
 			}
@@ -61,6 +71,9 @@ The command asks for confirmation before starting a run. Pass --force to skip it
 				Database:              database,
 				Branch:                branch,
 				SchemaRecommendations: flags.schemaRecommendations,
+			}
+			if flags.branchTuning {
+				request.RunType = "branch_tuning"
 			}
 			for _, fingerprint := range flags.fingerprints {
 				request.QueryPatterns = append(request.QueryPatterns, &ps.InsightsAgentQueryPattern{
@@ -87,6 +100,10 @@ The command asks for confirmation before starting a run. Pass --force to skip it
 					printer.BoldBlue(fmt.Sprintf("#%d", run.Number)), printer.BoldBlue(database), printer.BoldBlue(branch))
 				ch.Printer.Printf("Follow it with: pscale insights agent runs show %s %s %d --org %s\n",
 					database, branch, run.Number, ch.Config.Organization)
+				if flags.branchTuning {
+					ch.Printer.Printf("Review its suggestions with: pscale insights agent suggestions %s %s %d --org %s\n",
+						database, branch, run.Number, ch.Config.Organization)
+				}
 				return nil
 			default:
 				return ch.Printer.PrintResource([]*AgentRunRow{agentRunRow(run)})
@@ -97,24 +114,27 @@ The command asks for confirmation before starting a run. Pass --force to skip it
 	cmd.Flags().StringSliceVar(&flags.fingerprints, "fingerprint", nil, "Fingerprint of a slow query to review (repeat or comma-separate)")
 	cmd.Flags().StringVar(&flags.keyspace, "keyspace", "", "Keyspace of the --fingerprint queries")
 	cmd.Flags().IntSliceVar(&flags.schemaRecommendations, "schema-recommendation", nil, "Number of a schema recommendation to implement (repeat or comma-separate)")
+	cmd.Flags().BoolVar(&flags.branchTuning, "branch-tuning", false, "Suggest cluster size, replica, and parameter changes for the branch")
 	cmd.Flags().BoolVar(&flags.force, "force", false, "Start the run without confirmation")
 	cmd.MarkFlagsRequiredTogether("fingerprint", "keyspace")
-	cmd.MarkFlagsOneRequired("fingerprint", "schema-recommendation")
-	cmd.MarkFlagsMutuallyExclusive("fingerprint", "schema-recommendation")
+	cmd.MarkFlagsOneRequired("fingerprint", "schema-recommendation", "branch-tuning")
+	cmd.MarkFlagsMutuallyExclusive("fingerprint", "schema-recommendation", "branch-tuning")
 
 	return cmd
 }
 
-func confirmAgentRun(ch *cmdutil.Helper) error {
+// confirmAction asks before an action that needs --force outside an
+// interactive human session.
+func confirmAction(ch *cmdutil.Helper, action, message string) error {
 	if ch.Printer.Format() != printer.Human {
-		return fmt.Errorf(`cannot start an Insights Agent run with the output format "%s" (run with --force to override)`, ch.Printer.Format())
+		return fmt.Errorf(`cannot %s with the output format "%s" (run with --force to override)`, action, ch.Printer.Format())
 	}
 	if !printer.IsTTY {
-		return errors.New("cannot confirm starting an Insights Agent run (run with --force to override)")
+		return fmt.Errorf("cannot %s without confirmation (run with --force to override)", action)
 	}
 
 	prompt := &survey.Confirm{
-		Message: "Start an Insights Agent run? The agent may open a pull request.",
+		Message: message,
 		Default: false,
 	}
 	var confirm bool
@@ -125,7 +145,7 @@ func confirmAgentRun(ch *cmdutil.Helper) error {
 		return err
 	}
 	if !confirm {
-		return errors.New("not confirmed, skipping Insights Agent run")
+		return fmt.Errorf("not confirmed, did not %s", action)
 	}
 	return nil
 }
