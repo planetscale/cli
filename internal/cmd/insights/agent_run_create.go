@@ -1,6 +1,7 @@
 package insights
 
 import (
+	"errors"
 	"fmt"
 	"os"
 
@@ -50,6 +51,10 @@ The command asks for confirmation before starting a run. Pass --force to skip it
 		RunE: func(cmd *cobra.Command, args []string) error {
 			ctx := cmd.Context()
 			database, branch := args[0], args[1]
+
+			if len(flags.fingerprints) == 0 && len(flags.schemaRecommendations) == 0 && !flags.branchTuning {
+				return errors.New("pass --fingerprint, --schema-recommendation, or --branch-tuning")
+			}
 
 			if !flags.force {
 				prompt := "Start an Insights Agent run? The agent may open a pull request."

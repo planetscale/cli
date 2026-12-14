@@ -165,3 +165,17 @@ func TestInsights_AgentRunCreateCmd_BranchTuning(t *testing.T) {
 	c.Assert(json.Unmarshal(buf.Bytes(), &out), qt.IsNil)
 	c.Assert(out["run_type"], qt.Equals, "branch_tuning")
 }
+
+func TestInsights_AgentRunCreateCmd_RequiresTarget(t *testing.T) {
+	c := qt.New(t)
+
+	svc := &mock.InsightsAgentService{}
+	ch := testHelper(&bytes.Buffer{}, printer.JSON, &ps.Client{InsightsAgent: svc})
+
+	cmd := AgentRunCreateCmd(ch)
+	cmd.SetArgs([]string{"mydb", "main", "--branch-tuning=false", "--force"})
+	err := cmd.Execute()
+
+	c.Assert(err, qt.ErrorMatches, `pass --fingerprint, --schema-recommendation, or --branch-tuning`)
+	c.Assert(svc.CreateRunFnInvoked, qt.IsFalse)
+}

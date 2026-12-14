@@ -111,7 +111,7 @@ func followCommands(ch *cmdutil.Helper, database, branch string, suggestions []*
 			if s.Kind == "parameter" {
 				command = fmt.Sprintf("pscale branch vtgate changes list %s %s", database, branch)
 			} else {
-				command = fmt.Sprintf("pscale branch vtgate status %s %s", database, branch)
+				command = fmt.Sprintf("pscale branch vtgate resize status %s %s", database, branch)
 			}
 		default:
 			continue
