@@ -83,6 +83,9 @@ type GetMetricSeriesRequest struct {
 	BudgetID     string
 	RuleID       string
 	Search       string
+
+	ConfigurationProfile string
+	Router               string
 }
 
 // GetInstantMetricsRequest describes a branch instant metrics query.
@@ -95,6 +98,8 @@ type GetInstantMetricsRequest struct {
 	Shard        string
 	Container    string
 	Pod          string
+
+	ConfigurationProfile string
 }
 
 type GetBranchMetricsRequest struct {
@@ -173,6 +178,8 @@ func (s *metricsService) GetSeries(ctx context.Context, getReq *GetMetricSeriesR
 	setQueryValue(query, "tablet_type", getReq.TabletType)
 	setQueryValue(query, "keyspace", getReq.Keyspace)
 	setQueryValue(query, "shard", getReq.Shard)
+	setQueryValue(query, "shard_config_profile", getReq.ConfigurationProfile)
+	setQueryValue(query, "router", getReq.Router)
 	setQueryValue(query, "role", getReq.Role)
 	setQueryValue(query, "container", getReq.Container)
 	setQueryValue(query, "pod", getReq.Pod)
@@ -201,6 +208,7 @@ func (s *metricsService) GetInstant(ctx context.Context, getReq *GetInstantMetri
 	addQueryValues(query, "metrics[]", getReq.Metrics)
 	setQueryValue(query, "role", getReq.Role)
 	setQueryValue(query, "shard", getReq.Shard)
+	setQueryValue(query, "shard_config_profile", getReq.ConfigurationProfile)
 	setQueryValue(query, "container", getReq.Container)
 	setQueryValue(query, "pod", getReq.Pod)
 
