@@ -93,6 +93,7 @@ type Client struct {
 	PostgresReadOnlyReplicas PostgresReadOnlyReplicasService
 	PostgresRoles            PostgresRolesService
 	PostgresSwitchovers      PostgresSwitchoversService
+	PostgresVersions         PostgresVersionsService
 	Processlist              ProcesslistService
 	QueryInsights            QueryInsightsService
 	QueryPatterns            QueryPatternsService
@@ -427,6 +428,7 @@ func NewClient(opts ...ClientOption) (*Client, error) {
 	c.PostgresReadOnlyReplicas = postgresDedicatedReadReplicas
 	c.PostgresRoles = &postgresRolesService{client: c}
 	c.PostgresSwitchovers = &postgresSwitchoversService{client: c}
+	c.PostgresVersions = &postgresVersionsService{client: c}
 	c.Processlist = &processlistService{client: c}
 	c.QueryInsights = &queryInsightsService{client: c}
 	c.QueryPatterns = &queryPatternsService{client: c}

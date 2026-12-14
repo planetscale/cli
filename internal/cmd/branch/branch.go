@@ -8,6 +8,7 @@ import (
 	"github.com/planetscale/cli/internal/cmd/branch/vtctld"
 	"github.com/planetscale/cli/internal/cmd/configprofile"
 	"github.com/planetscale/cli/internal/cmd/nekichanges"
+	"github.com/planetscale/cli/internal/cmd/postgresversions"
 	"github.com/planetscale/cli/internal/cmd/router"
 	"github.com/planetscale/cli/internal/cmd/shard"
 	"github.com/planetscale/cli/internal/cmd/sidecar"
@@ -77,6 +78,7 @@ func BranchCmd(ch *cmdutil.Helper) *cobra.Command {
 	add(branchGroupPostgres, ExtensionsCmd(ch))
 	add(branchGroupPostgres, SwitchoverCmd(ch))
 	add(branchGroupPostgresNeki, MaintenanceCmd(ch))
+	add(branchGroupPostgresNeki, postgresversions.BranchCmd(ch))
 	add(branchGroupNeki, DataTopologyCmd(ch))
 	add(branchGroupNeki, nekichanges.ChangesCmd(ch))
 	add(branchGroupNeki, admin.AdminCmd(ch))
