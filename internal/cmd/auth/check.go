@@ -41,6 +41,9 @@ func CheckCmd(ch *cmdutil.Helper) *cobra.Command {
 			if resp.Organization != "" {
 				ch.Printer.Printf("Organization: %s\n", resp.Organization)
 			}
+			for _, warning := range resp.Warnings {
+				ch.Printer.Printf("Warning: %s\n", warning)
+			}
 			for _, issue := range resp.Issues {
 				ch.Printer.Printf("Note: %s — %s\n", issue.Message, issue.Remediation)
 			}
