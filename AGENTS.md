@@ -374,6 +374,8 @@ Query historical or current branch metrics through the public metrics API:
 ```bash
 pscale metrics show <database> <branch> --org <org> --format json --metric queries --metric latency_p99 --period 1h
 pscale metrics instant <database> <branch> --org <org> --format json --metric planetscale_volume_usage_percentage
+pscale metrics show <database> <branch> --org <org> --format json --metric planetscale_primary_pods_cpu_util_percentages --config-profile <profile>
+pscale metrics show <database> <branch> --org <org> --format json --metric planetscale_neki_router_queries --router <router>
 pscale metrics report <database> <branch> --org <org> --format json --period 1d
 pscale metrics queries <database> <branch> --org <org> --format json --metric latency_p99 --fingerprint <fingerprint> --keyspace <keyspace> --period 1h
 pscale metrics tables <database> <branch> --org <org> --format json
