@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"time"
 
+	"github.com/planetscale/cli/internal/cmd/approvalrequest"
 	"github.com/planetscale/cli/internal/cmdutil"
 	"github.com/planetscale/cli/internal/printer"
 	"github.com/spf13/cobra"
@@ -34,6 +35,7 @@ func DatabaseCmd(ch *cmdutil.Helper) *cobra.Command {
 	cmd.AddCommand(AggressiveCutoverCmd(ch))
 	cmd.AddCommand(IPRestrictionCmd(ch))
 	cmd.AddCommand(EventCmd(ch))
+	cmd.AddCommand(approvalrequest.DatabaseCmd(ch))
 	cmd.AddCommand(RegionsCmd(ch))
 	cmd.AddCommand(ReadOnlyRegionsCmd(ch))
 	cmd.AddCommand(DumpCmd(ch))
