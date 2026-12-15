@@ -93,7 +93,7 @@ type ssoChange struct {
 	PreviousRole  string `header:"previous_role" json:"previous_role"`
 	ResultingRole string `header:"resulting_role" json:"resulting_role"`
 	NoChanges     bool   `header:"no_changes" json:"no_changes"`
-	CreatedAt     int64  `header:"created_at,timestamp(ms|utc|human)" json:"created_at"`
+	CreatedAt     int64  `header:"created_at,timestamp(ms|utc|RFC3339)" json:"created_at"`
 
 	orig *ps.SSOChange
 }

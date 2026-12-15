@@ -17,7 +17,7 @@ type AgentRunRow struct {
 	State     string `header:"state" json:"state"`
 	Outcome   string `header:"outcome" json:"outcome"`
 	Title     string `header:"title" json:"title"`
-	CreatedAt int64  `header:"created_at,timestamp(ms|utc|human)" json:"created_at"`
+	CreatedAt int64  `header:"created_at,timestamp(ms|utc|RFC3339)" json:"created_at"`
 }
 
 // AgentRunsCmd lists a branch's Insights Agent runs.

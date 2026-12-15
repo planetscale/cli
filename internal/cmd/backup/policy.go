@@ -42,10 +42,10 @@ type BackupPolicy struct {
 	ScheduleDay  string `header:"schedule_day" json:"schedule_day"`
 	ScheduleWeek string `header:"schedule_week" json:"schedule_week"`
 	Required     bool   `header:"required" json:"required"`
-	LastRanAt    *int64 `header:"last_ran_at,timestamp(ms|utc|human)" json:"last_ran_at"`
-	NextRunAt    *int64 `header:"next_run_at,timestamp(ms|utc|human)" json:"next_run_at"`
-	CreatedAt    int64  `header:"created_at,timestamp(ms|utc|human)" json:"created_at"`
-	UpdatedAt    int64  `header:"updated_at,timestamp(ms|utc|human)" json:"updated_at"`
+	LastRanAt    *int64 `header:"last_ran_at,timestamp(ms|utc|RFC3339)" json:"last_ran_at"`
+	NextRunAt    *int64 `header:"next_run_at,timestamp(ms|utc|RFC3339)" json:"next_run_at"`
+	CreatedAt    int64  `header:"created_at,timestamp(ms|utc|RFC3339)" json:"created_at"`
+	UpdatedAt    int64  `header:"updated_at,timestamp(ms|utc|RFC3339)" json:"updated_at"`
 
 	orig *ps.BackupPolicy
 }

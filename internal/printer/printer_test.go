@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"strings"
 	"testing"
+	"time"
 )
 
 type nilCellRow struct {
@@ -62,5 +63,29 @@ func TestPrintJSONDoesNotEscapeHTMLPlaceholders(t *testing.T) {
 	}
 	if strings.Contains(got, `\u003c`) || strings.Contains(got, `\u003e`) {
 		t.Fatalf("expected no escaped angle brackets, got %s", got)
+	}
+}
+
+type timestampRow struct {
+	Name      string `header:"name" json:"name"`
+	CreatedAt int64  `header:"created_at,timestamp(ms|utc|RFC3339)" json:"created_at"`
+}
+
+func TestPrintResourceShowsAbsoluteTimestamps(t *testing.T) {
+	format := Human
+	var out bytes.Buffer
+	p := NewPrinter(&format)
+	p.SetResourceOutput(&out)
+
+	row := &timestampRow{Name: "main", CreatedAt: GetMilliseconds(time.Date(2022, time.March, 4, 15, 4, 5, 0, time.UTC))}
+	if err := p.PrintResource(row); err != nil {
+		t.Fatalf("print resource: %v", err)
+	}
+
+	if !strings.Contains(out.String(), "2022-03-04T15:04:05Z") {
+		t.Fatalf("expected an RFC3339 timestamp, got %q", out.String())
+	}
+	if strings.Contains(out.String(), "ago") {
+		t.Fatalf("expected no relative time, got %q", out.String())
 	}
 }

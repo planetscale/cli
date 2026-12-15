@@ -273,8 +273,8 @@ type approvalRequest struct {
 	Action    string `header:"action" json:"action"`
 	Target    string `header:"target" json:"target"`
 	Actor     string `header:"actor" json:"actor"`
-	ExpiresAt int64  `header:"expires_at,timestamp(ms|utc|human)" json:"expires_at"`
-	CreatedAt int64  `header:"created_at,timestamp(ms|utc|human)" json:"created_at"`
+	ExpiresAt int64  `header:"expires_at,timestamp(ms|utc|RFC3339)" json:"expires_at"`
+	CreatedAt int64  `header:"created_at,timestamp(ms|utc|RFC3339)" json:"created_at"`
 
 	orig *ps.ApprovalRequest
 }

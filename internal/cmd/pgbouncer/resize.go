@@ -355,8 +355,8 @@ type PgBouncerResize struct {
 	ReplicasPerCell int    `header:"replicas_per_cell" json:"replicas_per_cell"`
 	ReplicasPerZone string `header:"replicas_per_zone" json:"replicas_per_zone"`
 	Actor           string `header:"actor" json:"actor"`
-	CreatedAt       int64  `header:"created_at,timestamp(ms|utc|human)" json:"created_at"`
-	UpdatedAt       int64  `header:"updated_at,timestamp(ms|utc|human)" json:"updated_at"`
+	CreatedAt       int64  `header:"created_at,timestamp(ms|utc|RFC3339)" json:"created_at"`
+	UpdatedAt       int64  `header:"updated_at,timestamp(ms|utc|RFC3339)" json:"updated_at"`
 
 	orig *ps.PostgresBouncerResizeRequest
 }

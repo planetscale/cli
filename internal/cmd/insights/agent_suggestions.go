@@ -24,7 +24,7 @@ type AgentSuggestionRow struct {
 	Restart          bool   `header:"restart" json:"restart_required"`
 	MonthlyCostDelta string `header:"monthly_cost_delta" json:"monthly_cost_delta"`
 	State            string `header:"state" json:"state"`
-	ExpiresAt        int64  `header:"expires_at,timestamp(ms|utc|human)" json:"expires_at"`
+	ExpiresAt        int64  `header:"expires_at,timestamp(ms|utc|RFC3339)" json:"expires_at"`
 }
 
 // AgentSuggestionsCmd lists the suggestions of a branch tuning run.

@@ -292,8 +292,8 @@ type postgresBranchResize struct {
 	Replicas            int    `header:"replicas" json:"replicas"`
 	Parameters          string `header:"parameters" json:"parameters"`
 
-	CreatedAt   int64  `header:"created_at,timestamp(ms|utc|human)" json:"created_at"`
-	CompletedAt *int64 `header:"completed_at,timestamp(ms|utc|human)" json:"completed_at"`
+	CreatedAt   int64  `header:"created_at,timestamp(ms|utc|RFC3339)" json:"created_at"`
+	CompletedAt *int64 `header:"completed_at,timestamp(ms|utc|RFC3339)" json:"completed_at"`
 
 	orig *ps.PostgresBranchClusterResizeRequest
 }

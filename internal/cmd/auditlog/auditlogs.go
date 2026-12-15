@@ -41,7 +41,7 @@ type AuditLog struct {
 	Event     string `header:"event" json:"type"`
 	RemoteIP  string `header:"remote_ip" json:"remote_ip"`
 	Location  string `header:"location" json:"location"`
-	CreatedAt int64  `header:"created_at,timestamp(ms|utc|human)" json:"created_at"`
+	CreatedAt int64  `header:"created_at,timestamp(ms|utc|RFC3339)" json:"created_at"`
 
 	orig *ps.AuditLog
 }
