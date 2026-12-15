@@ -98,7 +98,7 @@ func EventListCmd(ch *cmdutil.Helper) *cobra.Command {
 type databaseEvent struct {
 	ID         string `header:"id" json:"id"`
 	Type       string `header:"type" json:"type"`
-	OccurredAt int64  `header:"occurred_at,timestamp(ms|utc|human)" json:"occurred_at"`
+	OccurredAt int64  `header:"occurred_at,timestamp(ms|utc|RFC3339)" json:"occurred_at"`
 
 	orig *ps.DatabaseEvent
 }
