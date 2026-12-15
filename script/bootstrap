@@ -2,13 +2,20 @@
 
 set -e
 
+HOMEBREW_INSTALL_COMMIT=6096e4c85b4908be92dafd6e9a49633622a0003e
+HOMEBREW_INSTALL_SHA256=1a3e980f037257256f665a6dd3a67091d6f760e62459ea73c1bbd2e454c6530b
+
 # Install Homebrew if necessary
 if [[ $(uname) != "Linux" ]] ; then
     which -s brew
     if [[ $? != 0 ]] ; then
         echo "Installing Homebrew..."
         # Install Homebrew
-        /bin/bash -c "$(curl -fsSL https://raw.githubusercontent.com/Homebrew/install/HEAD/install.sh)"
+        homebrew_tmp="$(mktemp -d)"
+        curl -fsSL -o "$homebrew_tmp/install.sh" "https://raw.githubusercontent.com/Homebrew/install/$HOMEBREW_INSTALL_COMMIT/install.sh"
+        echo "$HOMEBREW_INSTALL_SHA256  $homebrew_tmp/install.sh" | shasum -a 256 -c -
+        /bin/bash "$homebrew_tmp/install.sh"
+        rm -rf "$homebrew_tmp"
     else
         brew update
     fi

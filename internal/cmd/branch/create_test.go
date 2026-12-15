@@ -376,6 +376,7 @@ func TestBranch_CreateCmdWithMajorVersion(t *testing.T) {
 			c.Assert(req.Region, qt.Equals, "us-east")
 			c.Assert(req.Organization, qt.Equals, org)
 			c.Assert(req.MajorVersion, qt.Equals, "17")
+			c.Assert(req.MinorVersion, qt.Equals, "")
 			c.Assert(req.ClusterName, qt.Equals, "PS_DEV")
 
 			return res, nil
@@ -433,6 +434,8 @@ func TestBranch_CreateCmdNekiOmitsDefaultClusterSize(t *testing.T) {
 			c.Assert(req.Organization, qt.Equals, org)
 			c.Assert(req.ParentBranch, qt.Equals, "main")
 			c.Assert(req.ClusterName, qt.Equals, "")
+			c.Assert(req.MajorVersion, qt.Equals, "18")
+			c.Assert(req.MinorVersion, qt.Equals, "3")
 
 			return res, nil
 		},
@@ -460,12 +463,49 @@ func TestBranch_CreateCmdNekiOmitsDefaultClusterSize(t *testing.T) {
 	}
 
 	cmd := CreateCmd(ch)
-	cmd.SetArgs([]string{db, branch, "--from", "main"})
+	cmd.SetArgs([]string{db, branch, "--from", "main", "--major-version", "18", "--minor-version", "3"})
 	err := cmd.Execute()
 
 	c.Assert(err, qt.IsNil)
 	c.Assert(svc.CreateFnInvoked, qt.IsTrue)
 	c.Assert(buf.String(), qt.JSONEquals, res)
+}
+
+func TestBranch_CreateCmdRejectsUnsupportedMinorVersion(t *testing.T) {
+	tests := []struct {
+		name string
+		kind ps.DatabaseEngine
+		args []string
+		want string
+	}{
+		{"missing major", ps.DatabaseEngineNeki, nil, "--major-version is required with --minor-version"},
+		{"PostgreSQL", ps.DatabaseEnginePostgres, []string{"--major-version", "18"}, "--minor-version is only supported for Neki branches"},
+		{"Vitess", ps.DatabaseEngineMySQL, []string{"--major-version", "18"}, "--minor-version is only supported for Neki branches"},
+		{"backup restore", ps.DatabaseEngineNeki, []string{"--major-version", "18", "--restore", "backup"}, `.*\[minor-version restore\].*`},
+		{"point-in-time restore", ps.DatabaseEngineNeki, []string{"--major-version", "18", "--restore-point", "2026-12-14T16:00:00Z"}, `.*\[minor-version restore-point\].*`},
+		{"seed data", ps.DatabaseEngineNeki, []string{"--major-version", "18", "--seed-data"}, `.*\[minor-version seed-data\].*`},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			c := qt.New(t)
+			format := printer.JSON
+			p := printer.NewPrinter(&format)
+			p.SetResourceOutput(&bytes.Buffer{})
+			cmd := CreateCmd(&cmdutil.Helper{
+				Config:  &config.Config{Organization: "planetscale"},
+				Printer: p,
+				Client: func() (*ps.Client, error) {
+					return &ps.Client{Databases: &mock.DatabaseService{
+						GetFn: func(context.Context, *ps.GetDatabaseRequest) (*ps.Database, error) {
+							return &ps.Database{Kind: tt.kind}, nil
+						},
+					}}, nil
+				},
+			})
+			cmd.SetArgs(append([]string{"db", "dev", "--minor-version", "3"}, tt.args...))
+			c.Assert(cmd.Execute(), qt.ErrorMatches, tt.want)
+		})
+	}
 }
 
 func TestBranch_CreateCmdNekiRespectsClusterSize(t *testing.T) {

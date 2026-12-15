@@ -698,6 +698,16 @@ pscale branch resize cancel <database> <branch> --org <org> --format json
 - `resize cancel` prints `{"result": "canceled", "branch": "<branch>"}` in JSON mode.
 - MySQL databases are rejected: use `pscale keyspace resize` for Vitess keyspaces.
 
+## PostgreSQL version discovery
+
+```bash
+pscale org postgres-versions --org <org> --format json
+pscale org postgres-versions --org <org> --engine neki --format json
+pscale branch postgres-versions <database> <branch> --org <org> --format json
+```
+
+The organization command lists versions from the default update channel for each engine. Use `--engine neki` or `--engine postgresql` to select one. The branch command uses the engine and update channel of the existing branch. Results include the full version, `default`, `default_for_major_version`, and `preview`.
+
 ## Postgres dedicated read replicas
 
 Dedicated read replicas provide dedicated regional capacity for Postgres
