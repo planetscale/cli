@@ -37,6 +37,7 @@ type OIDCTrust struct {
 	ID         string `header:"id" json:"id"`
 	Name       string `header:"name" json:"display_name"`
 	Provider   string `header:"provider" json:"provider"`
+	IssuerURL  string `header:"issuer url" json:"issuer_url,omitempty"`
 	Audience   string `header:"audience" json:"audience"`
 	MaxTTL     int    `header:"max ttl" json:"max_ttl_seconds"`
 	Conditions string `header:"conditions" json:"conditions"`
@@ -76,6 +77,7 @@ func toOIDCTrust(t *ps.OIDCTrust) *OIDCTrust {
 		ID:         t.ID,
 		Name:       t.DisplayName,
 		Provider:   t.Provider,
+		IssuerURL:  t.IssuerURL,
 		Audience:   t.Audience,
 		MaxTTL:     t.MaxTTLSeconds,
 		Conditions: strings.Join(conditions, ","),
