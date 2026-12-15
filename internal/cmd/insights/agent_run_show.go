@@ -14,7 +14,7 @@ import (
 func AgentRunShowCmd(ch *cmdutil.Helper) *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "show <database> <branch> <number>",
-		Short: "Show an Insights Agent run, its stages, and the pull request it opened",
+		Short: "Show an Insights Agent run, its stages, and the pull request or suggestions it produced",
 		Example: `  pscale insights agent runs show mydb main 12 --org myorg
   pscale insights agent runs show mydb main 12 --org myorg --format json`,
 		Args: cmdutil.RequiredArgs("database", "branch", "number"),
@@ -85,6 +85,9 @@ func printAgentRun(ch *cmdutil.Helper, run *ps.InsightsAgentRun) {
 			field("Deploy request", run.PullRequest.DeployRequest.HtmlURL)
 		}
 	}
+	if run.SupersededByRunNumber != nil {
+		field("Superseded", fmt.Sprintf("#%d", *run.SupersededByRunNumber))
+	}
 	field("Failure", run.FailureMessage)
 	field("URL", run.HtmlURL)
 
@@ -106,6 +109,20 @@ func printAgentRun(ch *cmdutil.Helper, run *ps.InsightsAgentRun) {
 			line := fmt.Sprintf("  %-24s%s", stage.Name, stage.Status)
 			if stage.Message != "" {
 				line += ": " + stage.Message
+			}
+			ch.Printer.Println(line)
+		}
+	}
+	if len(run.Suggestions) > 0 {
+		ch.Printer.Printf("\n%s\n", printer.Bold("Suggestions:"))
+		for _, s := range run.Suggestions {
+			restart := "no restart"
+			if s.RestartRequired {
+				restart = "restart"
+			}
+			line := fmt.Sprintf("  %s  %s  %s risk, %s, %s", s.ID, suggestionChange(s), s.Risk, restart, s.State)
+			if cost := formatCostDelta(s.MonthlyCostDeltaCents); cost != "" {
+				line += ", " + cost + "/month"
 			}
 			ch.Printer.Println(line)
 		}

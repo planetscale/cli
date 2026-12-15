@@ -25,6 +25,7 @@ type OIDCTrust struct {
 	ID                   string               `json:"id"`
 	DisplayName          string               `json:"display_name"`
 	Provider             string               `json:"provider"`
+	IssuerURL            string               `json:"issuer_url,omitempty"`
 	Audience             string               `json:"audience"`
 	MaxTTLSeconds        int                  `json:"max_ttl_seconds"`
 	CreatedAt            time.Time            `json:"created_at"`
@@ -168,6 +169,7 @@ type CreateOIDCTrustRequest struct {
 	Organization         string                    `json:"-"`
 	DisplayName          string                    `json:"display_name"`
 	Provider             string                    `json:"provider"`
+	IssuerURL            string                    `json:"issuer_url,omitempty"`
 	MaxTTLSeconds        int                       `json:"max_ttl_seconds"`
 	Conditions           []OIDCTrustConditionInput `json:"conditions"`
 	Accesses             []OIDCTrustAccessInput    `json:"accesses"`

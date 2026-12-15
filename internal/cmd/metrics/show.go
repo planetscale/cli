@@ -30,6 +30,9 @@ func ShowCmd(ch *cmdutil.Helper) *cobra.Command {
 		budgetID    string
 		ruleID      string
 		search      string
+
+		configProfile string
+		router        string
 	}
 
 	cmd := &cobra.Command{
@@ -83,6 +86,9 @@ func ShowCmd(ch *cmdutil.Helper) *cobra.Command {
 				BudgetID:     flags.budgetID,
 				RuleID:       flags.ruleID,
 				Search:       flags.search,
+
+				ConfigurationProfile: flags.configProfile,
+				Router:               flags.router,
 			})
 			if err != nil {
 				return cmdutil.HandleError(err)
@@ -108,6 +114,8 @@ func ShowCmd(ch *cmdutil.Helper) *cobra.Command {
 	cmd.Flags().StringVar(&flags.tabletType, "tablet-type", "", "Filter by tablet type")
 	cmd.Flags().StringVar(&flags.keyspace, "keyspace", "", "Filter by keyspace")
 	cmd.Flags().StringVar(&flags.shard, "shard", "", "Filter by shard")
+	cmd.Flags().StringVar(&flags.configProfile, "config-profile", "", "Filter shard metrics by Neki configuration profile name")
+	cmd.Flags().StringVar(&flags.router, "router", "", "Filter router metrics by Neki router name")
 	cmd.Flags().StringVar(&flags.role, "role", "", "Filter by Postgres role")
 	cmd.Flags().StringVar(&flags.container, "container", "", "Filter by container")
 	cmd.Flags().StringVar(&flags.pod, "pod", "", "Filter by one pod")

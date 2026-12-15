@@ -133,7 +133,16 @@ pscale --org <org> database list --format json
    pscale org sso domain verify --org <org> --format json
    pscale org sso domain verify --org <org> --format json --wait
    pscale org sso domain delete <domain-id> --org <org> --format json --force
+   pscale org sso changes --org <org> --format json
+   pscale org sso changes --org <org> --format json --kind role --exclude-no-changes
+   pscale org sso changes --org <org> --format json --user-id <user-id>
    ```
+
+   `org sso changes` lists role and team changes from SSO sign-in and directory
+   sync in the last 90 days (cursor pagination: `--starting-after`,
+   `--ending-before`, `--limit`). `--kind` is `role` or `team`. Tokens need SSO
+   management and member read access; a signed-in member can pass their own
+   `--user-id`.
 
 Organization teams and team members:
 
@@ -152,18 +161,43 @@ pscale org team member remove <team> <email-or-id> --org <org> --format json --f
 
 Team identifiers may be IDs, names, or slugs. Team and membership deletion requires approval before using `--force`. SSO/directory-managed teams cannot be updated, deleted, or have members added or removed through the API.
 
+Organization and database approval requests (second-admin actions such as
+deleting a database). A request stays open for 72 hours; cancel your own to
+withdraw it. Cancel needs `--force` in JSON:
+
+```bash
+pscale org approval-request list --org <org> --format json
+pscale org approval-request cancel <id> --org <org> --format json --force
+pscale database approval-request list <database> --org <org> --format json
+pscale database approval-request cancel <database> <id> --org <org> --format json --force
+```
+
+Authentication attempts as a live NDJSON stream. One-shot JSON is
+`{data, next_cursor, has_more}`. `--cursor` cannot combine with `--start-at`.
+`--follow` keeps polling (5 requests/minute/org); without `--cursor` or
+`--start-at` it starts one minute ago. Rows appear about a minute after they
+are recorded.
+
+```bash
+pscale audit-log auth-attempts list --org <org> --format json --start-at 2026-07-22T11:00:00Z
+pscale audit-log auth-attempts list --org <org> --format json --cursor <next_cursor>
+pscale audit-log auth-attempts list --org <org> --format json --follow
+```
+
 5. **Discover resources** before SQL:
 
    ```bash
    pscale database list --org <org> --format json
    pscale database regions list <database> --org <org> --format json
    pscale database read-only-regions list <database> --org <org> --format json
+   pscale database event list <database> --org <org> --format json --type branch.ready
    pscale branch list <database> --org <org> --format json
    ```
 
    `database regions list` returns the regions available to that database for
    its engine. `database read-only-regions list` returns configured Vitess
-   read-only regions for the database's default branch.
+   read-only regions for the database's default branch. `database event list`
+   requires `--type` (webhook event names; see `pscale webhook event-types`).
 
 6. **Query** (read-only default):
 
@@ -340,6 +374,8 @@ Query historical or current branch metrics through the public metrics API:
 ```bash
 pscale metrics show <database> <branch> --org <org> --format json --metric queries --metric latency_p99 --period 1h
 pscale metrics instant <database> <branch> --org <org> --format json --metric planetscale_volume_usage_percentage
+pscale metrics show <database> <branch> --org <org> --format json --metric planetscale_primary_pods_cpu_util_percentages --config-profile <profile>
+pscale metrics show <database> <branch> --org <org> --format json --metric planetscale_neki_router_queries --router <router>
 pscale metrics report <database> <branch> --org <org> --format json --period 1d
 pscale metrics queries <database> <branch> --org <org> --format json --metric latency_p99 --fingerprint <fingerprint> --keyspace <keyspace> --period 1h
 pscale metrics tables <database> <branch> --org <org> --format json
@@ -386,8 +422,12 @@ pscale insights agent runs <database> <branch> --org <org> --format json        
 pscale insights agent runs show <database> <branch> <number> --org <org> --format json    # one run with its stages and pull request
 pscale insights agent runs create <database> <branch> --org <org> --format json --force --fingerprint <fingerprint> --keyspace <keyspace>  # review up to 5 slow queries
 pscale insights agent runs create <database> <branch> --org <org> --format json --force --schema-recommendation <number>  # implement up to 5 recommendations
+pscale insights agent runs create <database> <branch> --org <org> --format json --force --branch-tuning  # suggest cluster size, replica, and parameter changes
 pscale insights agent runs cancel <database> <branch> <number> --org <org> --format json --force
 pscale insights agent runs feedback <database> <branch> <number> --org <org> --format json --rating not_useful --reason too_risky --note "..."  # rate a completed run; --reason and --note optional
+pscale insights agent suggestions <database> <branch> <number> --org <org> --format json  # a branch tuning run's suggestions
+pscale insights agent suggestions accept <database> <branch> <number> <id>... --org <org> --format json --force
+pscale insights agent suggestions dismiss <database> <branch> <number> <id> --org <org> --format json --force
 pscale insights agent schedules <database> <branch> --org <org> --format json
 pscale insights agent schedules update <database> <branch> <run-type> --org <org> --format json --enabled --frequency week --day-of-week 1 --time 03:00 --time-zone UTC
 pscale branch query-patterns list <database> <branch> --org <org> --format json
@@ -398,6 +438,8 @@ pscale branch query-patterns delete <database> <branch> <report-id> --org <org> 
 `queries show` takes an individual execution/sample `id`; `queries samples` and `queries summary` take a query `fingerprint`. These identifiers are not interchangeable. `queries summary` requires the keyspace from the queries list and accepts `--period`, or a paired `--from`/`--to` ISO 8601 range.
 
 To fix a slow query or schema recommendation, offer `pscale insights agent runs create` with its `--fingerprint` and `--keyspace`, or `--schema-recommendation <number>`. Runs may open a pull request, so ask the user first, then pass `--force`.
+
+Branch tuning (`runs create --branch-tuning`) suggests cluster size, replica, and parameter changes. Accepting suggestions queues branch changes that may restart the database, so ask the user first, then pass `--force`.
 
 `branch query-patterns download` generates a new report, waits, and writes CSV. Use list/show/delete for reports that already exist.
 
@@ -496,6 +538,8 @@ Ask the user for the source password; do not invent credentials. `--dry-run` che
 ```bash
 pscale keyspace list <database> <branch> --org <org> --format json
 pscale keyspace show <database> <branch> <keyspace> --org <org> --format json
+pscale keyspace approval-request list <database> <branch> <keyspace> --org <org> --format json
+pscale keyspace approval-request cancel <database> <branch> <keyspace> <id> --org <org> --format json --force
 pscale size cluster list --org <org> --format json --external
 pscale keyspace create-external <database> <branch> <keyspace> --org <org> --format json \
   --host <host> --source-database <remote-db> --username <user> --password <password> \
@@ -653,6 +697,16 @@ pscale branch resize cancel <database> <branch> --org <org> --format json
 - A no-op (branch already matches the requested configuration) prints `{"result": "no_change", "branch": "<branch>"}` in JSON mode instead of a change request.
 - `resize cancel` prints `{"result": "canceled", "branch": "<branch>"}` in JSON mode.
 - MySQL databases are rejected: use `pscale keyspace resize` for Vitess keyspaces.
+
+## PostgreSQL version discovery
+
+```bash
+pscale org postgres-versions --org <org> --format json
+pscale org postgres-versions --org <org> --engine neki --format json
+pscale branch postgres-versions <database> <branch> --org <org> --format json
+```
+
+The organization command lists versions from the default update channel for each engine. Use `--engine neki` or `--engine postgresql` to select one. The branch command uses the engine and update channel of the existing branch. Results include the full version, `default`, `default_for_major_version`, and `preview`.
 
 ## Postgres dedicated read replicas
 
@@ -875,10 +929,11 @@ pscale branch config-profile list <database> <branch> --org <org> --format json
 pscale branch config-profile show <database> <branch> <profile> --org <org> --format json
 pscale branch config-profile default <database> <branch> --org <org> --format json
 
-# Create or update a profile
+# Create, duplicate, or update a profile
 pscale branch config-profile create <database> <branch> <profile> --org <org> --cluster-size <size> --replicas 2 --format json
 pscale branch config-profile create <database> <branch> <profile> --org <org> --read-only-replicas 2 --format json
 pscale branch config-profile create <database> <branch> <profile> --org <org> --min-storage 10737418240 --max-storage 107374182400 --storage-autoscaling --format json
+pscale branch config-profile duplicate <database> <branch> <profile> <new-name> --org <org> --format json
 pscale branch config-profile update <database> <branch> <profile> --org <org> --cluster-size <size> --replicas 2 --format json
 pscale branch config-profile update <database> <branch> <profile> --org <org> --read-only-replicas 0 --format json
 pscale branch config-profile update <database> <branch> <profile> --org <org> --parameters pgconf.max_connections=200 --format json
@@ -907,6 +962,7 @@ pscale branch config-profile delete <database> <branch> <profile> --org <org> --
 ```
 
 - Create and update flags are optional in the API request unless explicitly supplied. Repeat `--parameters namespace.name=value` to update multiple settings together.
+- `duplicate` creates a profile on the same branch with the source profile's settings and customized parameters. Other parameters use their current defaults.
 - `--read-only-replicas` sets the total number of read-only replicas per shard in the profile (0-8, excluding the primary and separate from `--replicas`). Creation defaults to zero; omit it on update to leave the count unchanged, or pass `--read-only-replicas 0` to remove them. Profile output includes `read_only_replicas`; change JSON includes that count and `previous_read_only_replicas`.
 - `--extensions` replaces the enabled extension set. Omit it to leave extensions unchanged, or pass `--extensions=` to disable all customer-managed extensions. Do not combine it with preload library parameters.
 - Storage flags are `--min-storage` and `--max-storage` in bytes, `--storage-autoscaling`, `--storage-iops`, and `--storage-throughput` (MiB/s). `list` and `show` include the current storage configuration.

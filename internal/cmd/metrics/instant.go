@@ -18,6 +18,8 @@ func InstantCmd(ch *cmdutil.Helper) *cobra.Command {
 		shard     string
 		container string
 		pod       string
+
+		configProfile string
 	}
 
 	cmd := &cobra.Command{
@@ -49,6 +51,8 @@ func InstantCmd(ch *cmdutil.Helper) *cobra.Command {
 				Shard:        flags.shard,
 				Container:    flags.container,
 				Pod:          flags.pod,
+
+				ConfigurationProfile: flags.configProfile,
 			})
 			if err != nil {
 				return cmdutil.HandleError(err)
@@ -76,6 +80,7 @@ func InstantCmd(ch *cmdutil.Helper) *cobra.Command {
 	cmd.Flags().StringSliceVar(&flags.metrics, "metric", nil, "Metric to query (repeat or comma-separate)")
 	cmd.Flags().StringVar(&flags.role, "role", "", "Filter by Postgres role")
 	cmd.Flags().StringVar(&flags.shard, "shard", "", "Filter by shard")
+	cmd.Flags().StringVar(&flags.configProfile, "config-profile", "", "Filter shard metrics by Neki configuration profile name")
 	cmd.Flags().StringVar(&flags.container, "container", "", "Filter by container")
 	cmd.Flags().StringVar(&flags.pod, "pod", "", "Filter by pod")
 	cmd.MarkFlagRequired("metric") // nolint:errcheck

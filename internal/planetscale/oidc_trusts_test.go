@@ -54,7 +54,8 @@ func TestOIDCTrusts_Get(t *testing.T) {
 		_, err := w.Write([]byte(`{
 			"id": "trust-1",
 			"display_name": "CI",
-			"provider": "github",
+			"provider": "aws",
+			"issuer_url": "https://123456789012.tokens.sts.global.api.aws",
 			"audience": "my-org",
 			"max_ttl_seconds": 3600,
 			"created_at": "2025-01-15T10:30:00Z",
@@ -75,7 +76,8 @@ func TestOIDCTrusts_Get(t *testing.T) {
 	c.Assert(trust, qt.DeepEquals, &OIDCTrust{
 		ID:            "trust-1",
 		DisplayName:   "CI",
-		Provider:      "github",
+		Provider:      "aws",
+		IssuerURL:     "https://123456789012.tokens.sts.global.api.aws",
 		Audience:      "my-org",
 		MaxTTLSeconds: 3600,
 		CreatedAt:     time.Date(2025, 1, 15, 10, 30, 0, 0, time.UTC),
@@ -136,4 +138,13 @@ func TestOIDCTrusts_Create(t *testing.T) {
 	b, err := json.Marshal(&CreateOIDCTrustRequest{Conditions: []OIDCTrustConditionInput{}, Accesses: []OIDCTrustAccessInput{}})
 	c.Assert(err, qt.IsNil)
 	c.Assert(string(b), qt.Contains, `"conditions":[],"accesses":[]`)
+	c.Assert(string(b), qt.Not(qt.Contains), `"issuer_url"`)
+
+	b, err = json.Marshal(&CreateOIDCTrustRequest{
+		IssuerURL:  "https://123456789012.tokens.sts.global.api.aws",
+		Conditions: []OIDCTrustConditionInput{},
+		Accesses:   []OIDCTrustAccessInput{},
+	})
+	c.Assert(err, qt.IsNil)
+	c.Assert(string(b), qt.Contains, `"issuer_url":"https://123456789012.tokens.sts.global.api.aws"`)
 }

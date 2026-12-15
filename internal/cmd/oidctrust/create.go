@@ -13,6 +13,7 @@ func CreateCmd(ch *cmdutil.Helper) *cobra.Command {
 	var flags struct {
 		name                 string
 		provider             string
+		issuerURL            string
 		maxTTL               int
 		conditions           []string
 		orgAccesses          []string
@@ -46,6 +47,7 @@ func CreateCmd(ch *cmdutil.Helper) *cobra.Command {
 				Organization:         ch.Config.Organization,
 				DisplayName:          flags.name,
 				Provider:             flags.provider,
+				IssuerURL:            flags.issuerURL,
 				MaxTTLSeconds:        flags.maxTTL,
 				Conditions:           conditions,
 				Accesses:             accesses,
@@ -63,6 +65,7 @@ func CreateCmd(ch *cmdutil.Helper) *cobra.Command {
 
 	cmd.Flags().StringVar(&flags.name, "name", "", "The display name of the trust")
 	cmd.Flags().StringVar(&flags.provider, "provider", "", "The identity provider; run 'pscale oidc-trust providers list' to list them")
+	cmd.Flags().StringVar(&flags.issuerURL, "issuer-url", "", "The issuer URL of trusted tokens; required for providers without a fixed issuer and not allowed for others")
 	cmd.Flags().IntVar(&flags.maxTTL, "max-ttl", 0, "The maximum token lifetime in seconds")
 	cmd.Flags().StringArrayVar(&flags.conditions, "condition", nil, "A claim the token must match, as claim=value; repeatable")
 	cmd.Flags().StringArrayVar(&flags.orgAccesses, "org-access", nil, "An organization access to grant; repeatable")

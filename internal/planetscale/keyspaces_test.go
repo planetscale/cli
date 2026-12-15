@@ -280,13 +280,36 @@ func TestKeyspaces_Delete(t *testing.T) {
 	client, err := NewClient(WithBaseURL(ts.URL))
 	c.Assert(err, qt.IsNil)
 
-	err = client.Keyspaces.Delete(context.Background(), &DeleteKeyspaceRequest{
+	kdr, err := client.Keyspaces.Delete(context.Background(), &DeleteKeyspaceRequest{
 		Organization: "foo",
 		Database:     "bar",
 		Branch:       "baz",
 		Keyspace:     "qux",
 	})
 	c.Assert(err, qt.IsNil)
+	c.Assert(kdr, qt.IsNil)
+}
+
+func TestKeyspaces_DeleteRequestsApproval(t *testing.T) {
+	c := qt.New(t)
+
+	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusAccepted)
+		_, err := w.Write([]byte(`{"id":"request-id"}`))
+		c.Assert(err, qt.IsNil)
+	}))
+
+	client, err := NewClient(WithBaseURL(ts.URL))
+	c.Assert(err, qt.IsNil)
+
+	kdr, err := client.Keyspaces.Delete(context.Background(), &DeleteKeyspaceRequest{
+		Organization: "foo",
+		Database:     "bar",
+		Branch:       "baz",
+		Keyspace:     "qux",
+	})
+	c.Assert(err, qt.IsNil)
+	c.Assert(kdr.ID, qt.Equals, "request-id")
 }
 
 func TestKeyspaces_VSchema(t *testing.T) {

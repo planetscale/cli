@@ -25,15 +25,18 @@ func AgentScheduleUpdateCmd(ch *cmdutil.Helper) *cobra.Command {
 		Use:   "update <database> <branch> <run-type>",
 		Short: "Turn on, turn off, or change the schedule for a run type",
 		Long: `Turn on, turn off, or change when the Insights Agent runs on its own for one
-run type on a branch. <run-type> is slow_query or schema_recommendation.
+run type on a branch. <run-type> is slow_query, schema_recommendation, or
+branch_tuning.
 
 Scheduled runs choose their own targets: slow query runs look at the queries
-Insights recorded in the last 24 hours, and schema recommendation runs work on
-the branch's open recommendations. A run with nothing to work on is skipped.
+Insights recorded in the last 24 hours, schema recommendation runs work on the
+branch's open recommendations, and branch tuning runs review the branch's last
+7 days of load. A run with nothing to work on is skipped.
 
 Flags that are not passed keep their current value.`,
 		Example: `  pscale insights agent schedules update mydb main slow_query --org myorg --enabled --frequency week --day-of-week 1 --time 03:00 --time-zone America/New_York
-  pscale insights agent schedules update mydb main schema_recommendation --org myorg --enabled=false`,
+  pscale insights agent schedules update mydb main schema_recommendation --org myorg --enabled=false
+  pscale insights agent schedules update mydb main branch_tuning --org myorg --enabled --frequency week --day-of-week 1 --time 03:00 --time-zone UTC`,
 		Args: cmdutil.RequiredArgs("database", "branch", "run-type"),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			ctx := cmd.Context()

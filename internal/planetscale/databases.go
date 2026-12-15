@@ -34,6 +34,7 @@ type CreateDatabaseRequest struct {
 	Kind                DatabaseEngine `json:"kind,omitempty"`
 	Replicas            *int           `json:"replicas,omitempty"`
 	MajorVersion        string         `json:"major_version,omitempty"`
+	MinorVersion        string         `json:"minor_version,omitempty"`
 	Storage             *StorageConfig `json:"storage,omitempty"`
 	CloudflareAccountID string         `json:"cloudflare_account_id,omitempty"`
 	CloudflareTimestamp string         `json:"cloudflare_timestamp,omitempty"`

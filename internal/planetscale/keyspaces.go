@@ -148,6 +148,11 @@ type DeleteKeyspaceRequest struct {
 	Keyspace     string `json:"-"`
 }
 
+type KeyspaceDeletionRequest struct {
+	ID    string `json:"id"`
+	Actor Actor  `json:"actor"`
+}
+
 type UpdateReadOnlyRegionsRequest struct {
 	Organization    string                          `json:"-"`
 	Database        string                          `json:"-"`
@@ -286,7 +291,7 @@ type KeyspacesService interface {
 	LintExternal(context.Context, *LintExternalKeyspaceRequest) (*LintExternalKeyspaceResponse, error)
 	List(context.Context, *ListKeyspacesRequest) ([]*Keyspace, error)
 	Get(context.Context, *GetKeyspaceRequest) (*Keyspace, error)
-	Delete(context.Context, *DeleteKeyspaceRequest) error
+	Delete(context.Context, *DeleteKeyspaceRequest) (*KeyspaceDeletionRequest, error)
 	UpdateReadOnlyRegions(context.Context, *UpdateReadOnlyRegionsRequest) ([]*ReadOnlyRegionKeyspace, error)
 	VSchema(context.Context, *GetKeyspaceVSchemaRequest) (*VSchema, error)
 	UpdateVSchema(context.Context, *UpdateKeyspaceVSchemaRequest) (*VSchema, error)
@@ -407,13 +412,18 @@ func (s *keyspacesService) LintExternal(ctx context.Context, lintReq *LintExtern
 }
 
 // Delete deletes a keyspace from a branch.
-func (s *keyspacesService) Delete(ctx context.Context, deleteReq *DeleteKeyspaceRequest) error {
+func (s *keyspacesService) Delete(ctx context.Context, deleteReq *DeleteKeyspaceRequest) (*KeyspaceDeletionRequest, error) {
 	req, err := s.client.newRequest(http.MethodDelete, keyspaceAPIPath(deleteReq.Organization, deleteReq.Database, deleteReq.Branch, deleteReq.Keyspace), nil)
 	if err != nil {
-		return fmt.Errorf("error creating http request: %w", err)
+		return nil, fmt.Errorf("error creating http request: %w", err)
 	}
 
-	return s.client.do(ctx, req, nil)
+	var kdr *KeyspaceDeletionRequest
+	if err := s.client.do(ctx, req, &kdr); err != nil {
+		return nil, err
+	}
+
+	return kdr, nil
 }
 
 // VSchema returns the VSchema for a keyspace in a branch
