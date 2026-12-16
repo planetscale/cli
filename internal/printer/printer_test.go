@@ -138,10 +138,26 @@ func TestPrinterSanitizesPrintfArgsButKeepsColor(t *testing.T) {
 	p := NewPrinter(&format)
 	p.SetHumanOutput(&out)
 
-	p.Printf("%s %s %v\n", BoldBlue("db\x1b[8m"), "title\x1b]0;pwned\x07", errors.New("err\x1b[1A"))
+	p.Printf("%s %s %s %v\n", BoldBlue("db\x1b[8m"), "title\x1b]0;pwned\x07", "hid\x1b[8;1mden\tcol\x1b[0m", errors.New("err\x1b[1A"))
 
-	want := color.New(color.FgBlue).Add(color.Bold).Sprint("db[8m") + " title]0;pwned err[1A\n"
+	want := color.New(color.FgBlue).Add(color.Bold).Sprint("db[8m") + " title]0;pwned hid[8;1mden\tcol\x1b[0m err[1A\n"
 	if out.String() != want {
 		t.Fatalf("got %q, want %q", out.String(), want)
+	}
+}
+
+func TestSanitizeStyledTextKeepsEveryHelperColor(t *testing.T) {
+	noColor := color.NoColor
+	color.NoColor = false
+	t.Cleanup(func() { color.NoColor = noColor })
+
+	styled := []string{
+		BoldBlue("x"), BoldRed("x"), BoldGreen("x"), BoldBlack("x"), BoldYellow("x"), Red("x"), Bold("x"),
+		color.New(color.Faint).Sprint("x"),
+	}
+	for _, s := range styled {
+		if got := sanitizeStyledText(s); got != s {
+			t.Errorf("sanitizeStyledText(%q) = %q, want unchanged", s, got)
+		}
 	}
 }
