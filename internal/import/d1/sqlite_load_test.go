@@ -294,3 +294,105 @@ func TestLoadSQLiteDumpChunked(t *testing.T) {
 		})
 	}
 }
+
+func TestLoadSQLiteDumpRejectsDotCommands(t *testing.T) {
+	requireSQLite3(t)
+
+	marker := filepath.Join(t.TempDir(), "marker")
+	cases := []struct {
+		name string
+		dump string
+	}{
+		{
+			name: "top-level directive",
+			dump: fmt.Sprintf("CREATE TABLE t (id INTEGER PRIMARY KEY);\n.output %s\nINSERT INTO t VALUES(1);\n", marker),
+		},
+		{
+			name: "leading whitespace",
+			dump: fmt.Sprintf("CREATE TABLE t (id INTEGER PRIMARY KEY);\n   \t.output %s\n", marker),
+		},
+		{
+			name: "mixed case",
+			dump: fmt.Sprintf("CREATE TABLE t (id INTEGER PRIMARY KEY);\n.Output %s\n", marker),
+		},
+		{
+			name: "after multiline statement",
+			dump: fmt.Sprintf("CREATE TABLE t (\n  id INTEGER PRIMARY KEY,\n  name TEXT\n);\n.read %s\n", marker),
+		},
+		{
+			name: "after block comment",
+			dump: "/* header\n   comment */\n.bail off\nCREATE TABLE t (id INTEGER PRIMARY KEY);\n",
+		},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			dir := t.TempDir()
+			dumpPath := filepath.Join(dir, "dump.sql")
+			sqlitePath := filepath.Join(dir, "load.sqlite")
+			if err := os.WriteFile(dumpPath, []byte(tc.dump), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			err := BuildSQLiteFromDump(context.Background(), dumpPath, sqlitePath)
+			if err == nil {
+				t.Fatal("expected error for dump containing dot-command")
+			}
+			if !strings.Contains(err.Error(), "dot-command") {
+				t.Fatalf("error = %q, want dot-command rejection", err)
+			}
+			if _, statErr := os.Stat(marker); !os.IsNotExist(statErr) {
+				t.Fatalf("unexpected side effect: marker %s exists", marker)
+			}
+		})
+	}
+}
+
+func TestLoadSQLiteDumpSafeModeBlocksHostFunctions(t *testing.T) {
+	requireSQLite3(t)
+
+	dir := t.TempDir()
+	marker := filepath.Join(dir, "marker")
+	dumpPath := filepath.Join(dir, "dump.sql")
+	sqlitePath := filepath.Join(dir, "load.sqlite")
+	dump := fmt.Sprintf("CREATE TABLE t (id INTEGER PRIMARY KEY);\nSELECT writefile('%s', 'x');\n", marker)
+	if err := os.WriteFile(dumpPath, []byte(dump), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	if err := BuildSQLiteFromDump(context.Background(), dumpPath, sqlitePath); err == nil {
+		t.Fatal("expected sqlite3 safe mode to reject host file function")
+	}
+	if _, statErr := os.Stat(marker); !os.IsNotExist(statErr) {
+		t.Fatalf("unexpected side effect: marker %s exists", marker)
+	}
+}
+
+func TestLoadSQLiteDumpAllowsMultilineDotText(t *testing.T) {
+	requireSQLite3(t)
+
+	dir := t.TempDir()
+	dumpPath := filepath.Join(dir, "dump.sql")
+	sqlitePath := filepath.Join(dir, "load.sqlite")
+	dump := "CREATE TABLE notes (id INTEGER PRIMARY KEY, body TEXT);\n" +
+		"INSERT INTO notes (id, body) VALUES (1, 'first line\n.not_a_directive\nCOMMIT;\nlast line');\n"
+	if err := os.WriteFile(dumpPath, []byte(dump), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	if err := BuildSQLiteFromDump(context.Background(), dumpPath, sqlitePath); err != nil {
+		t.Fatalf("BuildSQLiteFromDump: %v", err)
+	}
+
+	sqlite3, err := FindSQLite3()
+	if err != nil {
+		t.Fatal(err)
+	}
+	out, err := runSQLiteQuery(context.Background(), sqlite3, sqlitePath, "SELECT body FROM notes WHERE id = 1;")
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := "first line\n.not_a_directive\nCOMMIT;\nlast line"
+	if got := strings.TrimRight(string(out), "\r\n"); got != want {
+		t.Fatalf("body = %q, want %q", got, want)
+	}
+}
