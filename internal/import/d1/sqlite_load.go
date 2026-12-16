@@ -183,12 +183,14 @@ func loadSQLiteDumpChunked(ctx context.Context, sqlite3, dumpPath, sqlitePath st
 		cmd.Stdin = in
 		cmd.Stdout = io.Discard
 		cmd.Stderr = &stderr
-		if err := cmd.Run(); err != nil {
+		runErr := cmd.Run()
+		_ = in.Close()
+		if runErr != nil {
 			return fmt.Errorf(
 				"sqlite3 chunk %d (through line %d): %w: %s",
 				chunkIdx,
 				lineNo,
-				err,
+				runErr,
 				truncateLoadError(stderr.String(), 2048),
 			)
 		}
