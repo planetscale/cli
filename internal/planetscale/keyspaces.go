@@ -305,6 +305,12 @@ type KeyspacesService interface {
 	ListConfigChanges(context.Context, *ListKeyspaceConfigChangesRequest) ([]*VitessConfigChange, error)
 	GetConfigChange(context.Context, *GetKeyspaceConfigChangeRequest) (*VitessConfigChange, error)
 	CancelConfigChange(context.Context, *CancelKeyspaceConfigChangeRequest) error
+	ListShards(context.Context, *ListKeyspaceShardsRequest) ([]*KeyspaceShard, error)
+	EnablePerShardSizing(context.Context, *EnableKeyspacePerShardSizingRequest) ([]*KeyspaceShard, error)
+	ListShardResizes(context.Context, *ListKeyspaceShardResizesRequest) ([]*KeyspaceShardResizeRequest, error)
+	CreateShardResize(context.Context, *CreateKeyspaceShardResizeRequest) (*KeyspaceShardResizeRequest, error)
+	GetShardResize(context.Context, *GetKeyspaceShardResizeRequest) (*KeyspaceShardResizeRequest, error)
+	CancelShardResize(context.Context, *CancelKeyspaceShardResizeRequest) (*KeyspaceShardResizeRequest, error)
 }
 
 type keyspacesService struct {

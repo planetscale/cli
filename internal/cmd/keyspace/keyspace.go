@@ -29,6 +29,7 @@ func KeyspaceCmd(ch *cmdutil.Helper) *cobra.Command {
 	cmd.AddCommand(CreateExternalCmd(ch))
 	cmd.AddCommand(DeleteCmd(ch))
 	cmd.AddCommand(ResizeCmd(ch))
+	cmd.AddCommand(ShardCmd(ch))
 	cmd.AddCommand(RolloutStatusCmd(ch))
 	cmd.AddCommand(ReadOnlyRegionsCmd(ch))
 	cmd.AddCommand(UpdateSettingsCmd(ch))
