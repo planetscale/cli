@@ -15,7 +15,7 @@ import (
 	qt "github.com/frankban/quicktest"
 )
 
-const testRunURL = "https://app.planetscale.com/planetscale/mydb/main/insights/agent/runs/12"
+const testRunURL = "https://app.planetscale.com/myorg/mydb/main/insights/agent/runs/12"
 
 func testAgentRunService(c *qt.C, polls ...func() (*ps.InsightsAgentRun, error)) *mock.InsightsAgentService {
 	c.Cleanup(func() { agentRunPollInterval = 10 * time.Second })
@@ -72,8 +72,55 @@ func TestInsights_AgentRunCreateCmd_WaitSucceeds(t *testing.T) {
 
 	out := buf.String()
 	c.Assert(strings.Count(out, "stage: implement"), qt.Equals, 1)
+	c.Assert(out, qt.Not(qt.Contains), "state: completed")
 	c.Assert(out, qt.Contains, "Pull request: https://github.com/example/app/pull/7")
 	c.Assert(out, qt.Contains, testRunURL)
+}
+
+func TestInsights_AgentRunCreateCmd_WaitFinishedHuman(t *testing.T) {
+	tests := []struct {
+		name    string
+		run     *ps.InsightsAgentRun
+		want    string
+		notWant string
+	}{
+		{
+			name: "suggestions",
+			run:  &ps.InsightsAgentRun{Number: 12, RunType: "branch_tuning", State: "completed", Outcome: "suggestions"},
+			want: "Review its suggestions with: pscale insights agent suggestions mydb main 12",
+		},
+		{
+			name:    "no change",
+			run:     &ps.InsightsAgentRun{Number: 12, RunType: "branch_tuning", State: "completed", Outcome: "no_change"},
+			notWant: "Review its suggestions",
+		},
+		{
+			name: "skipped",
+			run:  &ps.InsightsAgentRun{Number: 12, State: "skipped", FailureMessage: "another run is in progress"},
+			want: "was skipped: another run is in progress.",
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			c := qt.New(t)
+			svc := testAgentRunService(c, func() (*ps.InsightsAgentRun, error) { return tt.run, nil })
+
+			var buf bytes.Buffer
+			ch := testHelper(&buf, printer.Human, &ps.Client{InsightsAgent: svc})
+			ch.Printer.SetHumanOutput(&buf)
+
+			cmd := AgentRunCreateCmd(ch)
+			cmd.SetArgs([]string{"mydb", "main", "--branch-tuning", "--force", "--wait"})
+			c.Assert(cmd.Execute(), qt.IsNil)
+
+			if tt.want != "" {
+				c.Assert(buf.String(), qt.Contains, tt.want)
+			}
+			if tt.notWant != "" {
+				c.Assert(buf.String(), qt.Not(qt.Contains), tt.notWant)
+			}
+		})
+	}
 }
 
 func TestInsights_AgentRunCreateCmd_WaitFails(t *testing.T) {

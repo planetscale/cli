@@ -168,8 +168,7 @@ func waitForAgentRun(ctx context.Context, ch *cmdutil.Helper, client *ps.Client,
 
 	var lastErr error
 	for {
-		switch run.State {
-		case "completed", "failed", "cancelled", "skipped":
+		if agentRunFinished(run) {
 			progress.Stop()
 			return run, nil
 		}
@@ -206,10 +205,18 @@ func waitForAgentRun(ctx context.Context, ch *cmdutil.Helper, client *ps.Client,
 		// Without a TTY every update prints a line, so only report stage changes.
 		changed := agentRunStatus(latest) != agentRunStatus(run)
 		run = latest
-		if changed {
+		if changed && !agentRunFinished(run) {
 			progress.Update(waiting())
 		}
 	}
+}
+
+func agentRunFinished(run *ps.InsightsAgentRun) bool {
+	switch run.State {
+	case "completed", "failed", "cancelled", "skipped":
+		return true
+	}
+	return false
 }
 
 // agentRunStatus names the stage the run is in, or its state before any stage starts.
@@ -223,9 +230,9 @@ func agentRunStatus(run *ps.InsightsAgentRun) string {
 }
 
 // printFinishedAgentRun prints a finished run and returns an error when it
-// did not complete, so scripts see a non-zero exit code.
+// failed or was cancelled, so scripts see a non-zero exit code.
 func printFinishedAgentRun(ch *cmdutil.Helper, run *ps.InsightsAgentRun, database, branch string) error {
-	if run.State != "completed" {
+	if run.State != "completed" && run.State != "skipped" {
 		msg := fmt.Sprintf("Insights Agent run #%d %s", run.Number, run.State)
 		if run.FailureMessage != "" {
 			msg += ": " + run.FailureMessage
@@ -240,12 +247,21 @@ func printFinishedAgentRun(ch *cmdutil.Helper, run *ps.InsightsAgentRun, databas
 	case printer.JSON:
 		return ch.Printer.PrintJSON(run)
 	case printer.Human:
-		ch.Printer.Printf("Insights Agent run %s on %s/%s completed (outcome: %s).\n",
-			printer.BoldBlue(fmt.Sprintf("#%d", run.Number)), printer.BoldBlue(database), printer.BoldBlue(branch), run.Outcome)
+		name := fmt.Sprintf("Insights Agent run %s on %s/%s",
+			printer.BoldBlue(fmt.Sprintf("#%d", run.Number)), printer.BoldBlue(database), printer.BoldBlue(branch))
+		if run.State == "skipped" {
+			reason := ""
+			if run.FailureMessage != "" {
+				reason = ": " + run.FailureMessage
+			}
+			ch.Printer.Printf("%s was skipped%s.\n", name, reason)
+		} else {
+			ch.Printer.Printf("%s completed (outcome: %s).\n", name, run.Outcome)
+		}
 		if run.PullRequest != nil && run.PullRequest.URL != "" {
 			ch.Printer.Printf("Pull request: %s\n", run.PullRequest.URL)
 		}
-		if run.RunType == "branch_tuning" {
+		if run.Outcome == "suggestions" {
 			ch.Printer.Printf("Review its suggestions with: pscale insights agent suggestions %s %s %d --org %s\n",
 				database, branch, run.Number, ch.Config.Organization)
 		}
