@@ -59,6 +59,19 @@ type KeyspacesService struct {
 	GetConfigChangeFnInvoked    bool
 	CancelConfigChangeFn        func(context.Context, *ps.CancelKeyspaceConfigChangeRequest) error
 	CancelConfigChangeFnInvoked bool
+
+	ListShardsFn                  func(context.Context, *ps.ListKeyspaceShardsRequest) ([]*ps.KeyspaceShard, error)
+	ListShardsFnInvoked           bool
+	EnablePerShardSizingFn        func(context.Context, *ps.EnableKeyspacePerShardSizingRequest) ([]*ps.KeyspaceShard, error)
+	EnablePerShardSizingFnInvoked bool
+	ListShardResizesFn            func(context.Context, *ps.ListKeyspaceShardResizesRequest) ([]*ps.KeyspaceShardResizeRequest, error)
+	ListShardResizesFnInvoked     bool
+	CreateShardResizeFn           func(context.Context, *ps.CreateKeyspaceShardResizeRequest) (*ps.KeyspaceShardResizeRequest, error)
+	CreateShardResizeFnInvoked    bool
+	GetShardResizeFn              func(context.Context, *ps.GetKeyspaceShardResizeRequest) (*ps.KeyspaceShardResizeRequest, error)
+	GetShardResizeFnInvoked       bool
+	CancelShardResizeFn           func(context.Context, *ps.CancelKeyspaceShardResizeRequest) (*ps.KeyspaceShardResizeRequest, error)
+	CancelShardResizeFnInvoked    bool
 }
 
 func (s *KeyspacesService) List(ctx context.Context, req *ps.ListKeyspacesRequest) ([]*ps.Keyspace, error) {
@@ -154,4 +167,34 @@ func (s *KeyspacesService) GetConfigChange(ctx context.Context, req *ps.GetKeysp
 func (s *KeyspacesService) CancelConfigChange(ctx context.Context, req *ps.CancelKeyspaceConfigChangeRequest) error {
 	s.CancelConfigChangeFnInvoked = true
 	return s.CancelConfigChangeFn(ctx, req)
+}
+
+func (s *KeyspacesService) ListShards(ctx context.Context, req *ps.ListKeyspaceShardsRequest) ([]*ps.KeyspaceShard, error) {
+	s.ListShardsFnInvoked = true
+	return s.ListShardsFn(ctx, req)
+}
+
+func (s *KeyspacesService) EnablePerShardSizing(ctx context.Context, req *ps.EnableKeyspacePerShardSizingRequest) ([]*ps.KeyspaceShard, error) {
+	s.EnablePerShardSizingFnInvoked = true
+	return s.EnablePerShardSizingFn(ctx, req)
+}
+
+func (s *KeyspacesService) ListShardResizes(ctx context.Context, req *ps.ListKeyspaceShardResizesRequest) ([]*ps.KeyspaceShardResizeRequest, error) {
+	s.ListShardResizesFnInvoked = true
+	return s.ListShardResizesFn(ctx, req)
+}
+
+func (s *KeyspacesService) CreateShardResize(ctx context.Context, req *ps.CreateKeyspaceShardResizeRequest) (*ps.KeyspaceShardResizeRequest, error) {
+	s.CreateShardResizeFnInvoked = true
+	return s.CreateShardResizeFn(ctx, req)
+}
+
+func (s *KeyspacesService) GetShardResize(ctx context.Context, req *ps.GetKeyspaceShardResizeRequest) (*ps.KeyspaceShardResizeRequest, error) {
+	s.GetShardResizeFnInvoked = true
+	return s.GetShardResizeFn(ctx, req)
+}
+
+func (s *KeyspacesService) CancelShardResize(ctx context.Context, req *ps.CancelKeyspaceShardResizeRequest) (*ps.KeyspaceShardResizeRequest, error) {
+	s.CancelShardResizeFnInvoked = true
+	return s.CancelShardResizeFn(ctx, req)
 }
