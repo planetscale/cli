@@ -178,7 +178,14 @@ func ShardResizeCmd(ch *cmdutil.Helper) *cobra.Command {
 
 				resize, err := client.Keyspaces.CreateShardResize(ctx, req)
 				if err != nil {
-					return cmdutil.HandleError(err)
+					if len(resizes) == 0 {
+						return cmdutil.HandleError(err)
+					}
+					created := make([]string, 0, len(resizes))
+					for _, r := range resizes {
+						created = append(created, fmt.Sprintf("%s (%s)", r.KeyRange, r.ID))
+					}
+					return fmt.Errorf("created shard resizes for %s before shard %s failed: %w", strings.Join(created, ", "), keyRange, cmdutil.HandleError(err))
 				}
 				resizes = append(resizes, resize)
 			}

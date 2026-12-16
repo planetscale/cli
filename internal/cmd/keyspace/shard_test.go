@@ -3,6 +3,7 @@ package keyspace
 import (
 	"bytes"
 	"context"
+	"errors"
 	"testing"
 	"time"
 
@@ -224,6 +225,30 @@ func TestKeyspace_ShardResizeCmd(t *testing.T) {
 		c.Assert(gotRanges, qt.DeepEquals, []string{"-80", "80-"})
 		c.Assert(buf.String(), qt.Contains, `"resize--80"`)
 		c.Assert(buf.String(), qt.Contains, `"resize-80-"`)
+	})
+
+	t.Run("later shard failure reports created resizes", func(t *testing.T) {
+		c := qt.New(t)
+		format := printer.JSON
+		svc := &mock.KeyspacesService{
+			CreateShardResizeFn: func(ctx context.Context, req *ps.CreateKeyspaceShardResizeRequest) (*ps.KeyspaceShardResizeRequest, error) {
+				if req.KeyRange == "80-" {
+					return nil, errors.New("boom")
+				}
+				return &ps.KeyspaceShardResizeRequest{ID: "resize-" + req.KeyRange, KeyRange: req.KeyRange}, nil
+			},
+		}
+
+		ch := &cmdutil.Helper{
+			Printer: printer.NewPrinter(&format),
+			Config:  &config.Config{Organization: "planetscale"},
+			Client:  func() (*ps.Client, error) { return &ps.Client{Keyspaces: svc}, nil },
+		}
+
+		cmd := ShardResizeCmd(ch)
+		cmd.SetArgs([]string{"mydb", "main", "sharded", "--shard", "-80", "--shard", "80-", "--cluster-size", "PS_20"})
+		err := cmd.Execute()
+		c.Assert(err, qt.ErrorMatches, `.*created shard resizes for -80 \(resize--80\) before shard 80- failed.*`)
 	})
 
 	t.Run("reset shard to keyspace size", func(t *testing.T) {
