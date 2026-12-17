@@ -16,6 +16,7 @@ import (
 var (
 	moveTablesOperationPollInterval   = time.Second
 	moveTablesOperationTimeoutBuffer  = 30 * time.Second
+	moveTablesOperationMinTimeout     = 5 * time.Minute
 	moveTablesOperationDefaultTimeout = 10 * time.Minute
 )
 
@@ -760,7 +761,7 @@ func waitForMoveTablesOperationResult(ctx context.Context, client *ps.Client, or
 	operation, err := client.Vtctld.GetOperation(ctx, request)
 	if err != nil {
 		if errors.Is(err, context.DeadlineExceeded) {
-			return nil, fmt.Errorf("timed out waiting for vtctld operation %s to finish", operationID)
+			return nil, moveTablesOperationTimeoutError(organization, database, branch, operationID, nil, 0)
 		}
 
 		return nil, err
@@ -771,7 +772,8 @@ func waitForMoveTablesOperationResult(ctx context.Context, client *ps.Client, or
 		return result, err
 	}
 
-	pollCtx, cancel := context.WithTimeout(ctx, moveTablesOperationTimeout(operation))
+	timeout := moveTablesOperationTimeout(operation)
+	pollCtx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
 	ticker := time.NewTicker(moveTablesOperationPollInterval)
 	defer ticker.Stop()
@@ -780,26 +782,46 @@ func waitForMoveTablesOperationResult(ctx context.Context, client *ps.Client, or
 		select {
 		case <-pollCtx.Done():
 			if errors.Is(pollCtx.Err(), context.DeadlineExceeded) {
-				return nil, fmt.Errorf("timed out waiting for vtctld operation %s to finish", operationID)
+				return nil, moveTablesOperationTimeoutError(organization, database, branch, operationID, operation, timeout)
 			}
 
 			return nil, pollCtx.Err()
 		case <-ticker.C:
 		}
 
-		operation, err = client.Vtctld.GetOperation(pollCtx, request)
+		latest, err := client.Vtctld.GetOperation(pollCtx, request)
 		if err != nil {
 			if errors.Is(err, context.DeadlineExceeded) {
-				return nil, fmt.Errorf("timed out waiting for vtctld operation %s to finish", operationID)
+				return nil, moveTablesOperationTimeoutError(organization, database, branch, operationID, operation, timeout)
 			}
 
 			return nil, err
 		}
+		operation = latest
 
 		result, done, err = moveTablesOperationResult(operation, operationID)
 		if done || err != nil {
 			return result, err
 		}
+	}
+}
+
+func moveTablesOperationTimeoutError(organization, database, branch, operationID string, operation *ps.VtctldOperation, timeout time.Duration) error {
+	state := "still running"
+	if operation != nil && operation.State != "" {
+		state = fmt.Sprintf("still running (current state: %s)", operation.State)
+	}
+	checkCmd := fmt.Sprintf(
+		"pscale api --org %s organizations/%s/databases/%s/branches/%s/vtctld/operations/%s",
+		organization, organization, database, branch, operationID,
+	)
+	prefix := fmt.Sprintf("timed out waiting for vtctld operation %s", operationID)
+	if timeout > 0 {
+		prefix = fmt.Sprintf("timed out after %s waiting for vtctld operation %s", timeout, operationID)
+	}
+	return &cmdutil.Error{
+		Msg:      fmt.Sprintf("%s; the operation is %s and has not failed. Check its status with: %s", prefix, state, checkCmd),
+		ExitCode: cmdutil.ActionRequestedExitCode,
 	}
 }
 
@@ -828,7 +850,12 @@ func moveTablesOperationResult(operation *ps.VtctldOperation, operationID string
 
 func moveTablesOperationTimeout(operation *ps.VtctldOperation) time.Duration {
 	if operation.Timeout > 0 {
-		return time.Duration(operation.Timeout)*time.Second + moveTablesOperationTimeoutBuffer
+		timeout := time.Duration(operation.Timeout)*time.Second + moveTablesOperationTimeoutBuffer
+		minTimeout := moveTablesOperationMinTimeout + moveTablesOperationTimeoutBuffer
+		if timeout < minTimeout {
+			return minTimeout
+		}
+		return timeout
 	}
 
 	return moveTablesOperationDefaultTimeout

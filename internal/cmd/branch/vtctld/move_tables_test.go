@@ -47,16 +47,19 @@ func setMoveTablesPollInterval(t *testing.T, interval time.Duration) {
 	})
 }
 
-func setMoveTablesOperationTimeouts(t *testing.T, defaultTimeout, timeoutBuffer time.Duration) {
+func setMoveTablesOperationTimeouts(t *testing.T, defaultTimeout, minTimeout, timeoutBuffer time.Duration) {
 	t.Helper()
 
 	previousDefaultTimeout := moveTablesOperationDefaultTimeout
+	previousMinTimeout := moveTablesOperationMinTimeout
 	previousTimeoutBuffer := moveTablesOperationTimeoutBuffer
 	moveTablesOperationDefaultTimeout = defaultTimeout
+	moveTablesOperationMinTimeout = minTimeout
 	moveTablesOperationTimeoutBuffer = timeoutBuffer
 
 	t.Cleanup(func() {
 		moveTablesOperationDefaultTimeout = previousDefaultTimeout
+		moveTablesOperationMinTimeout = previousMinTimeout
 		moveTablesOperationTimeoutBuffer = previousTimeoutBuffer
 	})
 }
@@ -565,10 +568,18 @@ func TestMoveTablesSwitchTrafficOperationFailure(t *testing.T) {
 	c.Assert(buf.String(), qt.Equals, "")
 }
 
+func TestMoveTablesOperationTimeout(t *testing.T) {
+	c := qt.New(t)
+
+	c.Assert(moveTablesOperationTimeout(&ps.VtctldOperation{Timeout: 30}), qt.Equals, 5*time.Minute+30*time.Second)
+	c.Assert(moveTablesOperationTimeout(&ps.VtctldOperation{Timeout: 600}), qt.Equals, 10*time.Minute+30*time.Second)
+	c.Assert(moveTablesOperationTimeout(&ps.VtctldOperation{Timeout: 0}), qt.Equals, 10*time.Minute)
+}
+
 func TestMoveTablesSwitchTrafficOperationTimeout(t *testing.T) {
 	c := qt.New(t)
 	setMoveTablesPollInterval(t, 0)
-	setMoveTablesOperationTimeouts(t, 0, 0)
+	setMoveTablesOperationTimeouts(t, 0, 0, 0)
 
 	org := "my-org"
 	db := "my-db"
@@ -600,7 +611,10 @@ func TestMoveTablesSwitchTrafficOperationTimeout(t *testing.T) {
 	})
 
 	err := cmd.Execute()
-	c.Assert(err, qt.ErrorMatches, "timed out waiting for vtctld operation switch-op to finish")
+	c.Assert(err, qt.ErrorMatches, `timed out waiting for vtctld operation switch-op; the operation is still running \(current state: running\) and has not failed\. Check its status with: pscale api --org my-org organizations/my-org/databases/my-db/branches/my-branch/vtctld/operations/switch-op`)
+	var cmdErr *cmdutil.Error
+	c.Assert(err, qt.ErrorAs, &cmdErr)
+	c.Assert(cmdErr.ExitCode, qt.Equals, cmdutil.ActionRequestedExitCode)
 	c.Assert(buf.String(), qt.Equals, "")
 }
 
