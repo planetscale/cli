@@ -46,10 +46,13 @@ func ListCmd(ch *cmdutil.Helper) *cobra.Command {
 
 			requestedEngine := flags.engine
 			if flags.external {
-				if requestedEngine != "" && requestedEngine != "mysql" {
-					return fmt.Errorf("--external only supports the mysql engine")
+				switch requestedEngine {
+				case "":
+					requestedEngine = "mysql"
+				case "mysql", "neki":
+				default:
+					return fmt.Errorf("--external only supports the mysql and neki engines")
 				}
-				requestedEngine = "mysql"
 			}
 
 			// Parse the engine flag
@@ -130,7 +133,7 @@ func ListCmd(ch *cmdutil.Helper) *cobra.Command {
 	cmd.Flags().StringVar(&flags.region, "region", "", "view cluster sizes and rates for a specific region")
 	cmd.Flags().BoolVar(&flags.metal, "metal", false, "view cluster sizes and rates for clusters with metal storage")
 	cmd.Flags().StringVar(&flags.engine, "engine", "", "Filter cluster sizes by database engine. Supported values: mysql, postgresql, neki. If not specified, shows all clusters for all engines.")
-	cmd.Flags().BoolVar(&flags.external, "external", false, "view cluster sizes for external keyspaces")
+	cmd.Flags().BoolVar(&flags.external, "external", false, "view cluster sizes for MySQL external keyspaces, or Neki external shards with --engine neki")
 	cmd.MarkFlagsMutuallyExclusive("external", "metal")
 
 	cmd.RegisterFlagCompletionFunc("region", func(cmd *cobra.Command, args []string, toComplete string) ([]cobra.Completion, cobra.ShellCompDirective) {
