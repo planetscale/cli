@@ -75,6 +75,7 @@ type Client struct {
 	MoveTables                     MoveTablesService
 	NekiAdmins                     NekiAdminsService
 	NekiChanges                    NekiChangesService
+	NekiExternalShards             NekiExternalShardsService
 	NekiRouters                    NekiRoutersService
 	NekiSidecars                   NekiSidecarsService
 	NekiShardConfigurationProfiles NekiShardConfigurationProfilesService
@@ -410,6 +411,7 @@ func NewClient(opts ...ClientOption) (*Client, error) {
 	c.MoveTables = &moveTablesService{client: c}
 	c.NekiAdmins = &nekiAdminsService{client: c}
 	c.NekiChanges = &nekiChangesService{client: c}
+	c.NekiExternalShards = &nekiExternalShardsService{client: c}
 	c.NekiRouters = &nekiRoutersService{client: c}
 	c.NekiSidecars = &nekiSidecarsService{client: c}
 	c.NekiShardConfigurationProfiles = &nekiShardConfigurationProfilesService{client: c}
