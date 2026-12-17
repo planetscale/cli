@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/http"
-	"path"
 	"time"
 )
 
@@ -65,5 +64,5 @@ func (s *eventsService) List(ctx context.Context, listReq *ListEventsRequest, op
 }
 
 func eventsAPIPath(org, db string) string {
-	return path.Join("v1/organizations", org, "databases", db, "events")
+	return joinPath("v1/organizations", org, "databases", db, "events")
 }

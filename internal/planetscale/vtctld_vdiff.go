@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"net/http"
 	"net/url"
-	"path"
 )
 
 // VDiffService is an interface for interacting with the VDiff endpoints of the
@@ -96,11 +95,11 @@ type vdiffService struct {
 var _ VDiffService = &vdiffService{}
 
 func vdiffVDiffsAPIPath(org, db, branch, workflow string) string {
-	return path.Join(databaseBranchAPIPath(org, db, branch), "vdiff", "workflows", workflow, "vdiffs")
+	return joinPath(databaseBranchAPIPath(org, db, branch), "vdiff", "workflows", workflow, "vdiffs")
 }
 
 func vdiffVDiffAPIPath(org, db, branch, workflow, uuid string) string {
-	return path.Join(vdiffVDiffsAPIPath(org, db, branch, workflow), uuid)
+	return joinPath(vdiffVDiffsAPIPath(org, db, branch, workflow), uuid)
 }
 
 func (s *vdiffService) Create(ctx context.Context, req *VDiffCreateRequest) (json.RawMessage, error) {
@@ -147,7 +146,7 @@ func (s *vdiffService) Show(ctx context.Context, req *VDiffShowRequest) (json.Ra
 }
 
 func (s *vdiffService) Stop(ctx context.Context, req *VDiffStopRequest) (json.RawMessage, error) {
-	p := path.Join(vdiffVDiffAPIPath(req.Organization, req.Database, req.Branch, req.Workflow, req.UUID), "stop")
+	p := joinPath(vdiffVDiffAPIPath(req.Organization, req.Database, req.Branch, req.Workflow, req.UUID), "stop")
 	httpReq, err := s.client.newRequest(http.MethodPost, p, req)
 	if err != nil {
 		return nil, fmt.Errorf("error creating http request: %w", err)
@@ -160,7 +159,7 @@ func (s *vdiffService) Stop(ctx context.Context, req *VDiffStopRequest) (json.Ra
 }
 
 func (s *vdiffService) Resume(ctx context.Context, req *VDiffResumeRequest) (json.RawMessage, error) {
-	p := path.Join(vdiffVDiffAPIPath(req.Organization, req.Database, req.Branch, req.Workflow, req.UUID), "resume")
+	p := joinPath(vdiffVDiffAPIPath(req.Organization, req.Database, req.Branch, req.Workflow, req.UUID), "resume")
 	httpReq, err := s.client.newRequest(http.MethodPost, p, req)
 	if err != nil {
 		return nil, fmt.Errorf("error creating http request: %w", err)

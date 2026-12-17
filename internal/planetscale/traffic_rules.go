@@ -3,7 +3,6 @@ package planetscale
 import (
 	"context"
 	"net/http"
-	"path"
 )
 
 var _ TrafficRulesService = &trafficRulesService{}
@@ -68,9 +67,9 @@ func (s *trafficRulesService) Delete(ctx context.Context, deleteReq *DeleteTraff
 }
 
 func trafficBudgetRulesAPIPath(org, db, branch, budgetID string) string {
-	return path.Join(trafficBudgetAPIPath(org, db, branch, budgetID), "rules")
+	return joinPath(trafficBudgetAPIPath(org, db, branch, budgetID), "rules")
 }
 
 func trafficBudgetRuleAPIPath(org, db, branch, budgetID, ruleID string) string {
-	return path.Join(trafficBudgetRulesAPIPath(org, db, branch, budgetID), ruleID)
+	return joinPath(trafficBudgetRulesAPIPath(org, db, branch, budgetID), ruleID)
 }

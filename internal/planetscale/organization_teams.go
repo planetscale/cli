@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"net/http"
 	"net/url"
-	"path"
 	"time"
 )
 
@@ -118,15 +117,15 @@ type RemoveOrganizationTeamMemberRequest struct {
 }
 
 func organizationTeamsAPIPath(org string) string {
-	return path.Join(organizationsAPIPath, org, "teams")
+	return joinPath(organizationsAPIPath, org, "teams")
 }
 
 func organizationTeamAPIPath(org, team string) string {
-	return path.Join(organizationTeamsAPIPath(org), team)
+	return joinPath(organizationTeamsAPIPath(org), team)
 }
 
 func organizationTeamMembersAPIPath(org, team string) string {
-	return path.Join(organizationTeamAPIPath(org, team), "members")
+	return joinPath(organizationTeamAPIPath(org, team), "members")
 }
 
 func (o *organizationsService) ListTeams(ctx context.Context, listReq *ListOrganizationTeamsRequest, opts ...ListOption) ([]*OrganizationTeam, error) {
@@ -237,7 +236,7 @@ func (o *organizationsService) RemoveTeamMember(ctx context.Context, removeReq *
 	if removeReq.DeletePasswords {
 		values.Set("delete_passwords", "true")
 	}
-	apiPath := path.Join(organizationTeamMembersAPIPath(removeReq.Organization, removeReq.Team), removeReq.ID)
+	apiPath := joinPath(organizationTeamMembersAPIPath(removeReq.Organization, removeReq.Team), removeReq.ID)
 	req, err := o.client.newRequest(http.MethodDelete, apiPath, nil, WithQueryParams(values))
 	if err != nil {
 		return fmt.Errorf("error creating request for remove organization team member: %w", err)

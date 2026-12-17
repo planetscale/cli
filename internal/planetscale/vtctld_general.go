@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"net/http"
 	"net/url"
-	"path"
 )
 
 // VtctldService is an interface for interacting with the general vtctld endpoints of the
@@ -212,35 +211,35 @@ type vtctldService struct {
 var _ VtctldService = &vtctldService{}
 
 func vtctldWorkflowsAPIPath(org, db, branch string) string {
-	return path.Join(databaseBranchAPIPath(org, db, branch), "vtctld", "workflows")
+	return joinPath(databaseBranchAPIPath(org, db, branch), "vtctld", "workflows")
 }
 
 func vtctldKeyspacesAPIPath(org, db, branch string) string {
-	return path.Join(databaseBranchAPIPath(org, db, branch), "vtctld", "keyspaces")
+	return joinPath(databaseBranchAPIPath(org, db, branch), "vtctld", "keyspaces")
 }
 
 func vtctldRoutingRulesAPIPath(org, db, branch string) string {
-	return path.Join(databaseBranchAPIPath(org, db, branch), "vtctld", "routing-rules")
+	return joinPath(databaseBranchAPIPath(org, db, branch), "vtctld", "routing-rules")
 }
 
 func vtctldKeyspaceRoutingRulesAPIPath(org, db, branch string) string {
-	return path.Join(databaseBranchAPIPath(org, db, branch), "vtctld", "keyspace-routing-rules")
+	return joinPath(databaseBranchAPIPath(org, db, branch), "vtctld", "keyspace-routing-rules")
 }
 
 func vtctldShardAPIPath(org, db, branch string) string {
-	return path.Join(databaseBranchAPIPath(org, db, branch), "vtctld", "shard")
+	return joinPath(databaseBranchAPIPath(org, db, branch), "vtctld", "shard")
 }
 
 func vtctldShardTabletControlAPIPath(org, db, branch string) string {
-	return path.Join(databaseBranchAPIPath(org, db, branch), "vtctld", "shard", "tablet-control")
+	return joinPath(databaseBranchAPIPath(org, db, branch), "vtctld", "shard", "tablet-control")
 }
 
 func vtctldShardRefreshStateAPIPath(org, db, branch string) string {
-	return path.Join(databaseBranchAPIPath(org, db, branch), "vtctld", "shard", "refresh-state")
+	return joinPath(databaseBranchAPIPath(org, db, branch), "vtctld", "shard", "refresh-state")
 }
 
 func (s *vtctldService) ListWorkflows(ctx context.Context, req *VtctldListWorkflowsRequest) (*VtctldOperationReference, error) {
-	p := path.Join(databaseBranchAPIPath(req.Organization, req.Database, req.Branch), "vtctld", "list-workflows")
+	p := joinPath(databaseBranchAPIPath(req.Organization, req.Database, req.Branch), "vtctld", "list-workflows")
 	httpReq, err := s.client.newRequest(http.MethodPost, p, req)
 	if err != nil {
 		return nil, fmt.Errorf("error creating http request: %w", err)
@@ -325,11 +324,11 @@ func (s *vtctldService) GetShard(ctx context.Context, req *VtctldGetShardRequest
 }
 
 func vtctldWorkflowAPIPath(org, db, branch, workflow string) string {
-	return path.Join(vtctldWorkflowsAPIPath(org, db, branch), workflow)
+	return joinPath(vtctldWorkflowsAPIPath(org, db, branch), workflow)
 }
 
 func (s *vtctldService) StartWorkflow(ctx context.Context, req *VtctldStartWorkflowRequest) (json.RawMessage, error) {
-	p := path.Join(vtctldWorkflowAPIPath(req.Organization, req.Database, req.Branch, req.Workflow), "start")
+	p := joinPath(vtctldWorkflowAPIPath(req.Organization, req.Database, req.Branch, req.Workflow), "start")
 	httpReq, err := s.client.newRequest(http.MethodPost, p, req)
 	if err != nil {
 		return nil, fmt.Errorf("error creating http request: %w", err)
@@ -342,7 +341,7 @@ func (s *vtctldService) StartWorkflow(ctx context.Context, req *VtctldStartWorkf
 }
 
 func (s *vtctldService) StopWorkflow(ctx context.Context, req *VtctldStopWorkflowRequest) (json.RawMessage, error) {
-	p := path.Join(vtctldWorkflowAPIPath(req.Organization, req.Database, req.Branch, req.Workflow), "stop")
+	p := joinPath(vtctldWorkflowAPIPath(req.Organization, req.Database, req.Branch, req.Workflow), "stop")
 	httpReq, err := s.client.newRequest(http.MethodPost, p, req)
 	if err != nil {
 		return nil, fmt.Errorf("error creating http request: %w", err)
@@ -355,12 +354,12 @@ func (s *vtctldService) StopWorkflow(ctx context.Context, req *VtctldStopWorkflo
 }
 
 func vtctldThrottlerAPIPath(org, db, branch string) string {
-	return path.Join(databaseBranchAPIPath(org, db, branch), "vtctld", "throttler")
+	return joinPath(databaseBranchAPIPath(org, db, branch), "vtctld", "throttler")
 }
 
 // GetThrottlerStatus reads the tablet throttler status from a single tablet.
 func (s *vtctldService) GetThrottlerStatus(ctx context.Context, req *VtctldGetThrottlerStatusRequest) (json.RawMessage, error) {
-	p := path.Join(vtctldThrottlerAPIPath(req.Organization, req.Database, req.Branch), "status")
+	p := joinPath(vtctldThrottlerAPIPath(req.Organization, req.Database, req.Branch), "status")
 	v := url.Values{}
 	v.Set("tablet_alias", req.TabletAlias)
 	httpReq, err := s.client.newRequest(http.MethodGet, p, nil, WithQueryParams(v))
@@ -404,7 +403,7 @@ func (s *vtctldService) RefreshStateByShard(ctx context.Context, req *VtctldRefr
 
 // CheckThrottler issues a throttler check against a single tablet.
 func (s *vtctldService) CheckThrottler(ctx context.Context, req *VtctldCheckThrottlerRequest) (json.RawMessage, error) {
-	p := path.Join(vtctldThrottlerAPIPath(req.Organization, req.Database, req.Branch), "check")
+	p := joinPath(vtctldThrottlerAPIPath(req.Organization, req.Database, req.Branch), "check")
 	httpReq, err := s.client.newRequest(http.MethodPost, p, req)
 	if err != nil {
 		return nil, fmt.Errorf("error creating http request: %w", err)
@@ -418,7 +417,7 @@ func (s *vtctldService) CheckThrottler(ctx context.Context, req *VtctldCheckThro
 
 // UpdateThrottlerConfig updates the tablet throttler configuration for a keyspace.
 func (s *vtctldService) UpdateThrottlerConfig(ctx context.Context, req *VtctldUpdateThrottlerConfigRequest) (json.RawMessage, error) {
-	p := path.Join(vtctldThrottlerAPIPath(req.Organization, req.Database, req.Branch), "config")
+	p := joinPath(vtctldThrottlerAPIPath(req.Organization, req.Database, req.Branch), "config")
 	httpReq, err := s.client.newRequest(http.MethodPut, p, req)
 	if err != nil {
 		return nil, fmt.Errorf("error creating http request: %w", err)

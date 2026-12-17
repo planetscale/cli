@@ -7,7 +7,6 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/http"
-	"path"
 )
 
 const ndjsonMediaType = "application/x-ndjson"
@@ -135,5 +134,5 @@ func (s *authAttemptsService) List(ctx context.Context, listReq *ListAuthAttempt
 }
 
 func authAttemptsAPIPath(org string) string {
-	return path.Join("v1/organizations", org, "auth-attempts")
+	return joinPath("v1/organizations", org, "auth-attempts")
 }

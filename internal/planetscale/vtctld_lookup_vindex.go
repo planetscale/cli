@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"net/http"
 	"net/url"
-	"path"
 )
 
 // LookupVindexService is an interface for interacting with the LookupVindex endpoints of the
@@ -91,11 +90,11 @@ type lookupVindexService struct {
 var _ LookupVindexService = &lookupVindexService{}
 
 func lookupVindexVindexesAPIPath(org, db, branch string) string {
-	return path.Join(databaseBranchAPIPath(org, db, branch), "lookup-vindex", "vindexes")
+	return joinPath(databaseBranchAPIPath(org, db, branch), "lookup-vindex", "vindexes")
 }
 
 func lookupVindexAPIPath(org, db, branch, name string) string {
-	return path.Join(lookupVindexVindexesAPIPath(org, db, branch), name)
+	return joinPath(lookupVindexVindexesAPIPath(org, db, branch), name)
 }
 
 func (s *lookupVindexService) Create(ctx context.Context, req *LookupVindexCreateRequest) (json.RawMessage, error) {
@@ -127,7 +126,7 @@ func (s *lookupVindexService) Show(ctx context.Context, req *LookupVindexShowReq
 }
 
 func (s *lookupVindexService) Externalize(ctx context.Context, req *LookupVindexExternalizeRequest) (json.RawMessage, error) {
-	p := path.Join(lookupVindexAPIPath(req.Organization, req.Database, req.Branch, req.Name), "externalize")
+	p := joinPath(lookupVindexAPIPath(req.Organization, req.Database, req.Branch, req.Name), "externalize")
 	httpReq, err := s.client.newRequest(http.MethodPost, p, req)
 	if err != nil {
 		return nil, fmt.Errorf("error creating http request: %w", err)
@@ -140,7 +139,7 @@ func (s *lookupVindexService) Externalize(ctx context.Context, req *LookupVindex
 }
 
 func (s *lookupVindexService) Internalize(ctx context.Context, req *LookupVindexInternalizeRequest) (json.RawMessage, error) {
-	p := path.Join(lookupVindexAPIPath(req.Organization, req.Database, req.Branch, req.Name), "internalize")
+	p := joinPath(lookupVindexAPIPath(req.Organization, req.Database, req.Branch, req.Name), "internalize")
 	httpReq, err := s.client.newRequest(http.MethodPost, p, req)
 	if err != nil {
 		return nil, fmt.Errorf("error creating http request: %w", err)
@@ -153,7 +152,7 @@ func (s *lookupVindexService) Internalize(ctx context.Context, req *LookupVindex
 }
 
 func (s *lookupVindexService) Cancel(ctx context.Context, req *LookupVindexCancelRequest) (json.RawMessage, error) {
-	p := path.Join(lookupVindexAPIPath(req.Organization, req.Database, req.Branch, req.Name), "cancel")
+	p := joinPath(lookupVindexAPIPath(req.Organization, req.Database, req.Branch, req.Name), "cancel")
 	httpReq, err := s.client.newRequest(http.MethodPost, p, req)
 	if err != nil {
 		return nil, fmt.Errorf("error creating http request: %w", err)
@@ -166,7 +165,7 @@ func (s *lookupVindexService) Cancel(ctx context.Context, req *LookupVindexCance
 }
 
 func (s *lookupVindexService) Complete(ctx context.Context, req *LookupVindexCompleteRequest) (json.RawMessage, error) {
-	p := path.Join(lookupVindexAPIPath(req.Organization, req.Database, req.Branch, req.Name), "complete")
+	p := joinPath(lookupVindexAPIPath(req.Organization, req.Database, req.Branch, req.Name), "complete")
 	httpReq, err := s.client.newRequest(http.MethodPost, p, req)
 	if err != nil {
 		return nil, fmt.Errorf("error creating http request: %w", err)

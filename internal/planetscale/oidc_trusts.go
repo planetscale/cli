@@ -3,7 +3,6 @@ package planetscale
 import (
 	"context"
 	"net/http"
-	"path"
 	"time"
 )
 
@@ -110,7 +109,7 @@ func (s *oidcTrustsService) ListProviders(ctx context.Context, listReq *ListOIDC
 }
 
 func oidcTrustProvidersAPIPath(org string) string {
-	return path.Join("v1/organizations", org, "oidc-trust-providers")
+	return joinPath("v1/organizations", org, "oidc-trust-providers")
 }
 
 func (s *oidcTrustsService) List(ctx context.Context, listReq *ListOIDCTrustsRequest, opts ...ListOption) ([]*OIDCTrust, error) {
@@ -144,11 +143,11 @@ func (s *oidcTrustsService) Get(ctx context.Context, getReq *GetOIDCTrustRequest
 }
 
 func oidcTrustsAPIPath(org string) string {
-	return path.Join("v1/organizations", org, "oidc-trusts")
+	return joinPath("v1/organizations", org, "oidc-trusts")
 }
 
 func oidcTrustAPIPath(org, id string) string {
-	return path.Join(oidcTrustsAPIPath(org), id)
+	return joinPath(oidcTrustsAPIPath(org), id)
 }
 
 // OIDCTrustConditionInput is a claim condition to set on a trust.

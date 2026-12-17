@@ -4,7 +4,6 @@ import (
 	"context"
 	"fmt"
 	"net/http"
-	"path"
 )
 
 const vtgateChangeType = "vtgate"
@@ -63,7 +62,7 @@ type branchConfigChangesResponse struct {
 }
 
 func (d *databaseBranchesService) SubmitConfigChanges(ctx context.Context, submitReq *SubmitConfigChangesRequest) error {
-	req, err := d.client.newRequest(http.MethodPost, path.Join(branchConfigChangesAPIPath(submitReq.Organization, submitReq.Database, submitReq.Branch), "submit"), submitReq)
+	req, err := d.client.newRequest(http.MethodPost, joinPath(branchConfigChangesAPIPath(submitReq.Organization, submitReq.Database, submitReq.Branch), "submit"), submitReq)
 	if err != nil {
 		return fmt.Errorf("error creating http request: %w", err)
 	}
@@ -72,7 +71,7 @@ func (d *databaseBranchesService) SubmitConfigChanges(ctx context.Context, submi
 }
 
 func (d *databaseBranchesService) ListVTGateParameters(ctx context.Context, listReq *ListVTGateParametersRequest) ([]*VitessParameter, error) {
-	req, err := d.client.newRequest(http.MethodGet, path.Join(databaseBranchAPIPath(listReq.Organization, listReq.Database, listReq.Branch), "vitess-parameters"), nil)
+	req, err := d.client.newRequest(http.MethodGet, joinPath(databaseBranchAPIPath(listReq.Organization, listReq.Database, listReq.Branch), "vitess-parameters"), nil)
 	if err != nil {
 		return nil, fmt.Errorf("error creating http request: %w", err)
 	}
@@ -130,7 +129,7 @@ func (d *databaseBranchesService) ListVTGateConfigChanges(ctx context.Context, l
 }
 
 func (d *databaseBranchesService) GetVTGateConfigChange(ctx context.Context, getReq *GetVTGateConfigChangeRequest) (*VitessConfigChange, error) {
-	req, err := d.client.newRequest(http.MethodGet, path.Join(branchConfigChangesAPIPath(getReq.Organization, getReq.Database, getReq.Branch), getReq.ID), nil)
+	req, err := d.client.newRequest(http.MethodGet, joinPath(branchConfigChangesAPIPath(getReq.Organization, getReq.Database, getReq.Branch), getReq.ID), nil)
 	if err != nil {
 		return nil, fmt.Errorf("error creating http request: %w", err)
 	}
@@ -144,7 +143,7 @@ func (d *databaseBranchesService) GetVTGateConfigChange(ctx context.Context, get
 }
 
 func (d *databaseBranchesService) CancelVTGateConfigChange(ctx context.Context, cancelReq *CancelVTGateConfigChangeRequest) error {
-	req, err := d.client.newRequest(http.MethodDelete, path.Join(branchConfigChangesAPIPath(cancelReq.Organization, cancelReq.Database, cancelReq.Branch), cancelReq.ID), nil)
+	req, err := d.client.newRequest(http.MethodDelete, joinPath(branchConfigChangesAPIPath(cancelReq.Organization, cancelReq.Database, cancelReq.Branch), cancelReq.ID), nil)
 	if err != nil {
 		return fmt.Errorf("error creating http request: %w", err)
 	}
@@ -153,5 +152,5 @@ func (d *databaseBranchesService) CancelVTGateConfigChange(ctx context.Context, 
 }
 
 func branchConfigChangesAPIPath(org, db, branch string) string {
-	return path.Join(databaseBranchAPIPath(org, db, branch), "config-changes")
+	return joinPath(databaseBranchAPIPath(org, db, branch), "config-changes")
 }

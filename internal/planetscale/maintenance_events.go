@@ -4,7 +4,6 @@ import (
 	"context"
 	"fmt"
 	"net/http"
-	"path"
 	"time"
 )
 
@@ -126,9 +125,9 @@ func (s *maintenanceEventsService) Reschedule(ctx context.Context, rescheduleReq
 }
 
 func maintenanceEventsAPIPath(org, db string) string {
-	return path.Join("v1/organizations", org, "databases", db, "maintenance-events")
+	return joinPath("v1/organizations", org, "databases", db, "maintenance-events")
 }
 
 func maintenanceEventAPIPath(org, db, id string) string {
-	return path.Join(maintenanceEventsAPIPath(org, db), id)
+	return joinPath(maintenanceEventsAPIPath(org, db), id)
 }

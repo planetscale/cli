@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/http"
-	"path"
 	"time"
 )
 
@@ -39,11 +38,11 @@ type VtctldOperation struct {
 }
 
 func vtctldOperationsAPIPath(org, db, branch string) string {
-	return path.Join(databaseBranchAPIPath(org, db, branch), "vtctld", "operations")
+	return joinPath(databaseBranchAPIPath(org, db, branch), "vtctld", "operations")
 }
 
 func vtctldOperationAPIPath(org, db, branch, id string) string {
-	return path.Join(vtctldOperationsAPIPath(org, db, branch), id)
+	return joinPath(vtctldOperationsAPIPath(org, db, branch), id)
 }
 
 func (s *vtctldService) GetOperation(ctx context.Context, req *GetVtctldOperationRequest) (*VtctldOperation, error) {

@@ -4,7 +4,6 @@ import (
 	"context"
 	"fmt"
 	"net/http"
-	"path"
 	"strings"
 	"time"
 )
@@ -42,7 +41,7 @@ type readOnlyRegionsService struct {
 var _ ReadOnlyRegionsService = &readOnlyRegionsService{}
 
 func (s *readOnlyRegionsService) List(ctx context.Context, listReq *ListReadOnlyRegionsRequest, opts ...ListOption) ([]*ReadOnlyRegion, error) {
-	pathStr := path.Join(databasesAPIPath(listReq.Organization), listReq.Database, "read-only-regions")
+	pathStr := joinPath(databasesAPIPath(listReq.Organization), listReq.Database, "read-only-regions")
 
 	defaultOpts := defaultListOptions(WithPerPage(100))
 	for _, opt := range opts {

@@ -5,7 +5,6 @@ import (
 	"fmt"
 	"net/http"
 	"net/url"
-	"path"
 	"time"
 )
 
@@ -150,7 +149,7 @@ func NewPostgresRolesService(client *Client) *postgresRolesService {
 
 // ResetDefaultRole resets the default role for a PostgreSQL database branch.
 func (p *postgresRolesService) ResetDefaultRole(ctx context.Context, resetReq *ResetDefaultRoleRequest) (*PostgresRole, error) {
-	pathStr := path.Join(postgresBranchRolesAPIPath(resetReq.Organization, resetReq.Database, resetReq.Branch), "reset-default")
+	pathStr := joinPath(postgresBranchRolesAPIPath(resetReq.Organization, resetReq.Database, resetReq.Branch), "reset-default")
 	req, err := p.client.newRequest(http.MethodPost, pathStr, resetReq)
 	if err != nil {
 		return nil, fmt.Errorf("error creating http request: %w", err)
@@ -166,7 +165,7 @@ func (p *postgresRolesService) ResetDefaultRole(ctx context.Context, resetReq *R
 
 // GetDefaultRole returns the default postgres role for a branch without rotating credentials.
 func (p *postgresRolesService) GetDefaultRole(ctx context.Context, getReq *GetDefaultPostgresRoleRequest) (*PostgresRole, error) {
-	pathStr := path.Join(postgresBranchRolesAPIPath(getReq.Organization, getReq.Database, getReq.Branch), "default")
+	pathStr := joinPath(postgresBranchRolesAPIPath(getReq.Organization, getReq.Database, getReq.Branch), "default")
 	req, err := p.client.newRequest(http.MethodGet, pathStr, nil)
 	if err != nil {
 		return nil, fmt.Errorf("error creating http request: %w", err)
@@ -331,21 +330,21 @@ func (p *postgresRolesService) ReassignObjects(ctx context.Context, reassignReq 
 }
 
 func postgresBranchRoleRenewAPIPath(org, db, branch, roleId string) string {
-	return path.Join(postgresBranchRoleAPIPath(org, db, branch, roleId), "renew")
+	return joinPath(postgresBranchRoleAPIPath(org, db, branch, roleId), "renew")
 }
 
 func postgresBranchRoleResetPasswordAPIPath(org, db, branch, roleId string) string {
-	return path.Join(postgresBranchRoleAPIPath(org, db, branch, roleId), "reset")
+	return joinPath(postgresBranchRoleAPIPath(org, db, branch, roleId), "reset")
 }
 
 func postgresBranchRoleReassignObjectsAPIPath(org, db, branch, roleId string) string {
-	return path.Join(postgresBranchRoleAPIPath(org, db, branch, roleId), "reassign")
+	return joinPath(postgresBranchRoleAPIPath(org, db, branch, roleId), "reassign")
 }
 
 func postgresBranchRoleAPIPath(org, db, branch, roleId string) string {
-	return path.Join(postgresBranchRolesAPIPath(org, db, branch), roleId)
+	return joinPath(postgresBranchRolesAPIPath(org, db, branch), roleId)
 }
 
 func postgresBranchRolesAPIPath(org, db, branch string) string {
-	return path.Join(databaseBranchAPIPath(org, db, branch), "roles")
+	return joinPath(databaseBranchAPIPath(org, db, branch), "roles")
 }

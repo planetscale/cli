@@ -4,7 +4,6 @@ import (
 	"context"
 	"encoding/json"
 	"net/http"
-	"path"
 	"time"
 )
 
@@ -58,7 +57,7 @@ func (s *serviceTokenService) Update(ctx context.Context, updateReq *UpdateServi
 }
 
 func (s *serviceTokenService) Duplicate(ctx context.Context, dupReq *DuplicateServiceTokenRequest) (*ServiceToken, error) {
-	req, err := s.client.newRequest(http.MethodPost, path.Join(serviceTokenAPIPath(dupReq.Organization, dupReq.ID), "duplicate"), dupReq)
+	req, err := s.client.newRequest(http.MethodPost, joinPath(serviceTokenAPIPath(dupReq.Organization, dupReq.ID), "duplicate"), dupReq)
 	if err != nil {
 		return nil, err
 	}
@@ -288,17 +287,17 @@ type serviceTokenGrantsResponse struct {
 }
 
 func serviceTokenAccessAPIPath(org, id string) string {
-	return path.Join(serviceTokensAPIPath(org), id, "access")
+	return joinPath(serviceTokensAPIPath(org), id, "access")
 }
 
 func serviceTokenGrantsAPIPath(org, id string) string {
-	return path.Join(serviceTokensAPIPath(org), id, "grants")
+	return joinPath(serviceTokensAPIPath(org), id, "grants")
 }
 
 func serviceTokensAPIPath(org string) string {
-	return path.Join("v1/organizations", org, "service-tokens")
+	return joinPath("v1/organizations", org, "service-tokens")
 }
 
 func serviceTokenAPIPath(org, id string) string {
-	return path.Join(serviceTokensAPIPath(org), id)
+	return joinPath(serviceTokensAPIPath(org), id)
 }

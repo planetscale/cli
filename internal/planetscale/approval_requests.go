@@ -4,7 +4,6 @@ import (
 	"context"
 	"fmt"
 	"net/http"
-	"path"
 	"time"
 )
 
@@ -90,7 +89,7 @@ func (s *approvalRequestsService) ListOrganization(ctx context.Context, listReq 
 }
 
 func (s *approvalRequestsService) CancelOrganization(ctx context.Context, cancelReq *CancelOrganizationApprovalRequestRequest) error {
-	return s.cancel(ctx, path.Join(organizationApprovalRequestsAPIPath(cancelReq.Organization), cancelReq.ID))
+	return s.cancel(ctx, joinPath(organizationApprovalRequestsAPIPath(cancelReq.Organization), cancelReq.ID))
 }
 
 func (s *approvalRequestsService) ListDatabase(ctx context.Context, listReq *ListDatabaseApprovalRequestsRequest, opts ...ListOption) ([]*ApprovalRequest, error) {
@@ -98,7 +97,7 @@ func (s *approvalRequestsService) ListDatabase(ctx context.Context, listReq *Lis
 }
 
 func (s *approvalRequestsService) CancelDatabase(ctx context.Context, cancelReq *CancelDatabaseApprovalRequestRequest) error {
-	return s.cancel(ctx, path.Join(databaseApprovalRequestsAPIPath(cancelReq.Organization, cancelReq.Database), cancelReq.ID))
+	return s.cancel(ctx, joinPath(databaseApprovalRequestsAPIPath(cancelReq.Organization, cancelReq.Database), cancelReq.ID))
 }
 
 func (s *approvalRequestsService) ListKeyspace(ctx context.Context, listReq *ListKeyspaceApprovalRequestsRequest, opts ...ListOption) ([]*ApprovalRequest, error) {
@@ -106,7 +105,7 @@ func (s *approvalRequestsService) ListKeyspace(ctx context.Context, listReq *Lis
 }
 
 func (s *approvalRequestsService) CancelKeyspace(ctx context.Context, cancelReq *CancelKeyspaceApprovalRequestRequest) error {
-	return s.cancel(ctx, path.Join(keyspaceApprovalRequestsAPIPath(cancelReq.Organization, cancelReq.Database, cancelReq.Branch, cancelReq.Keyspace), cancelReq.ID))
+	return s.cancel(ctx, joinPath(keyspaceApprovalRequestsAPIPath(cancelReq.Organization, cancelReq.Database, cancelReq.Branch, cancelReq.Keyspace), cancelReq.ID))
 }
 
 func (s *approvalRequestsService) list(ctx context.Context, apiPath string, opts ...ListOption) ([]*ApprovalRequest, error) {
@@ -132,13 +131,13 @@ func (s *approvalRequestsService) cancel(ctx context.Context, apiPath string) er
 }
 
 func organizationApprovalRequestsAPIPath(org string) string {
-	return path.Join("v1/organizations", org, "approval-requests")
+	return joinPath("v1/organizations", org, "approval-requests")
 }
 
 func databaseApprovalRequestsAPIPath(org, db string) string {
-	return path.Join("v1/organizations", org, "databases", db, "approval-requests")
+	return joinPath("v1/organizations", org, "databases", db, "approval-requests")
 }
 
 func keyspaceApprovalRequestsAPIPath(org, db, branch, keyspace string) string {
-	return path.Join(keyspaceAPIPath(org, db, branch, keyspace), "approval-requests")
+	return joinPath(keyspaceAPIPath(org, db, branch, keyspace), "approval-requests")
 }

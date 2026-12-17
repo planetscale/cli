@@ -8,7 +8,6 @@ import (
 	"fmt"
 	"io"
 	"net/http"
-	"path"
 	"time"
 )
 
@@ -146,7 +145,7 @@ func (s *queryPatternsService) DeleteReport(ctx context.Context, deleteReq *Dele
 // DownloadReport returns the content of a completed query patterns report.
 // The caller must close the returned io.ReadCloser.
 func (s *queryPatternsService) DownloadReport(ctx context.Context, downloadReq *DownloadQueryPatternsReportRequest) (io.ReadCloser, error) {
-	reqPath := path.Join(queryPatternsReportAPIPath(downloadReq.Organization, downloadReq.Database, downloadReq.Branch, downloadReq.Report), "download")
+	reqPath := joinPath(queryPatternsReportAPIPath(downloadReq.Organization, downloadReq.Database, downloadReq.Branch, downloadReq.Report), "download")
 	req, err := s.client.newRequest(http.MethodGet, reqPath, nil)
 	if err != nil {
 		return nil, fmt.Errorf("error creating http request: %w", err)
@@ -191,9 +190,9 @@ type bodyReadCloser struct {
 func (r *bodyReadCloser) Close() error { return r.body.Close() }
 
 func queryPatternsAPIPath(org, db, branch string) string {
-	return path.Join(databaseBranchAPIPath(org, db, branch), "query-patterns")
+	return joinPath(databaseBranchAPIPath(org, db, branch), "query-patterns")
 }
 
 func queryPatternsReportAPIPath(org, db, branch, report string) string {
-	return path.Join(queryPatternsAPIPath(org, db, branch), report)
+	return joinPath(queryPatternsAPIPath(org, db, branch), report)
 }

@@ -4,7 +4,6 @@ import (
 	"context"
 	"fmt"
 	"net/http"
-	"path"
 	"time"
 )
 
@@ -189,9 +188,9 @@ func (s *postgresBouncersService) Delete(ctx context.Context, deleteReq *DeleteP
 }
 
 func postgresBouncersAPIPath(org, db, branch string) string {
-	return path.Join("v1/organizations", org, "databases", db, "branches", branch, "bouncers")
+	return joinPath("v1/organizations", org, "databases", db, "branches", branch, "bouncers")
 }
 
 func postgresBouncerAPIPath(org, db, branch, bouncer string) string {
-	return path.Join(postgresBouncersAPIPath(org, db, branch), bouncer)
+	return joinPath(postgresBouncersAPIPath(org, db, branch), bouncer)
 }

@@ -5,7 +5,6 @@ import (
 	"fmt"
 	"net/http"
 	"net/url"
-	"path"
 )
 
 // Process is a single row from `SHOW FULL PROCESSLIST` on the resolved primary
@@ -87,7 +86,7 @@ type killProcessResponse struct {
 }
 
 func processlistAPIPath(org, db, branch string) string {
-	return path.Join(databaseBranchAPIPath(org, db, branch), "processlist")
+	return joinPath(databaseBranchAPIPath(org, db, branch), "processlist")
 }
 
 func (s *processlistService) List(ctx context.Context, req *ProcesslistRequest) (*ProcesslistResult, error) {
@@ -114,7 +113,7 @@ func (s *processlistService) List(ctx context.Context, req *ProcesslistRequest) 
 }
 
 func (s *processlistService) Kill(ctx context.Context, req *KillProcessRequest) (*KillProcessResult, error) {
-	p := path.Join(processlistAPIPath(req.Organization, req.Database, req.Branch), "kill")
+	p := joinPath(processlistAPIPath(req.Organization, req.Database, req.Branch), "kill")
 
 	httpReq, err := s.client.newRequest(http.MethodPost, p, req)
 	if err != nil {

@@ -3,7 +3,6 @@ package planetscale
 import (
 	"context"
 	"net/http"
-	"path"
 	"time"
 )
 
@@ -216,21 +215,21 @@ func (w *webhooksService) ListOrganizationEventTypes(ctx context.Context, listRe
 }
 
 func webhooksAPIPath(org, db string) string {
-	return path.Join("v1/organizations", org, "databases", db, "webhooks")
+	return joinPath("v1/organizations", org, "databases", db, "webhooks")
 }
 
 func webhookAPIPath(org, db, id string) string {
-	return path.Join(webhooksAPIPath(org, db), id)
+	return joinPath(webhooksAPIPath(org, db), id)
 }
 
 func webhookTestAPIPath(org, db, id string) string {
-	return path.Join(webhookAPIPath(org, db, id), "test")
+	return joinPath(webhookAPIPath(org, db, id), "test")
 }
 
 func webhookEventTypesAPIPath(org, db string) string {
-	return path.Join(webhooksAPIPath(org, db), "event-types")
+	return joinPath(webhooksAPIPath(org, db), "event-types")
 }
 
 func organizationWebhookEventTypesAPIPath(org string) string {
-	return path.Join("v1/organizations", org, "webhooks", "event-types")
+	return joinPath("v1/organizations", org, "webhooks", "event-types")
 }

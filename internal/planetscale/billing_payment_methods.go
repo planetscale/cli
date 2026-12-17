@@ -4,7 +4,6 @@ import (
 	"context"
 	"fmt"
 	"net/http"
-	"path"
 )
 
 type GetBillingPaymentMethodRequest struct {
@@ -59,5 +58,5 @@ func (s *billingPaymentMethodsService) Delete(ctx context.Context, deleteReq *De
 }
 
 func billingPaymentMethodAPIPath(org string) string {
-	return path.Join("v1/organizations", org, "billing/payment-method")
+	return joinPath("v1/organizations", org, "billing/payment-method")
 }

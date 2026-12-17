@@ -4,7 +4,6 @@ import (
 	"context"
 	"fmt"
 	"net/http"
-	"path"
 )
 
 // PlannedReparentShardService is an interface for interacting with the
@@ -41,7 +40,7 @@ type plannedReparentShardService struct {
 var _ PlannedReparentShardService = &plannedReparentShardService{}
 
 func plannedReparentAPIPath(org, db, branch string) string {
-	return path.Join(databaseBranchAPIPath(org, db, branch), "planned-reparent")
+	return joinPath(databaseBranchAPIPath(org, db, branch), "planned-reparent")
 }
 
 func (s *plannedReparentShardService) Create(ctx context.Context, req *PlannedReparentShardRequest) (*VtctldOperation, error) {
@@ -60,7 +59,7 @@ func (s *plannedReparentShardService) Create(ctx context.Context, req *PlannedRe
 }
 
 func (s *plannedReparentShardService) Get(ctx context.Context, req *GetPlannedReparentShardRequest) (*VtctldOperation, error) {
-	p := path.Join(plannedReparentAPIPath(req.Organization, req.Database, req.Branch), req.ID)
+	p := joinPath(plannedReparentAPIPath(req.Organization, req.Database, req.Branch), req.ID)
 	httpReq, err := s.client.newRequest(http.MethodGet, p, nil)
 	if err != nil {
 		return nil, fmt.Errorf("error creating http request: %w", err)

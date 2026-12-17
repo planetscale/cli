@@ -4,7 +4,6 @@ import (
 	"context"
 	"fmt"
 	"net/http"
-	"path"
 	"time"
 )
 
@@ -224,7 +223,7 @@ func (ds *databasesService) List(ctx context.Context, listReq *ListDatabasesRequ
 }
 
 func (ds *databasesService) ListRegions(ctx context.Context, listReq *ListDatabaseRegionsRequest, opts ...ListOption) ([]*Region, error) {
-	pathStr := path.Join(databasesAPIPath(listReq.Organization), listReq.Database, "regions")
+	pathStr := joinPath(databasesAPIPath(listReq.Organization), listReq.Database, "regions")
 
 	defaultOpts := defaultListOptions(WithPerPage(100))
 	for _, opt := range opts {
@@ -262,7 +261,7 @@ func (ds *databasesService) Create(ctx context.Context, createReq *CreateDatabas
 }
 
 func (ds *databasesService) Get(ctx context.Context, getReq *GetDatabaseRequest) (*Database, error) {
-	path := path.Join(databasesAPIPath(getReq.Organization), getReq.Database)
+	path := joinPath(databasesAPIPath(getReq.Organization), getReq.Database)
 	req, err := ds.client.newRequest(http.MethodGet, path, nil)
 	if err != nil {
 		return nil, fmt.Errorf("error creating request for get database: %w", err)
@@ -278,7 +277,7 @@ func (ds *databasesService) Get(ctx context.Context, getReq *GetDatabaseRequest)
 }
 
 func (ds *databasesService) Delete(ctx context.Context, deleteReq *DeleteDatabaseRequest) (*DatabaseDeletionRequest, error) {
-	path := path.Join(databasesAPIPath(deleteReq.Organization), deleteReq.Database)
+	path := joinPath(databasesAPIPath(deleteReq.Organization), deleteReq.Database)
 	req, err := ds.client.newRequest(http.MethodDelete, path, nil)
 	if err != nil {
 		return nil, fmt.Errorf("error creating request for delete database: %w", err)
@@ -294,7 +293,7 @@ func (ds *databasesService) Delete(ctx context.Context, deleteReq *DeleteDatabas
 }
 
 func (ds *databasesService) UpdateSettings(ctx context.Context, updateReq *UpdateDatabaseSettingsRequest) (*Database, error) {
-	path := path.Join(databasesAPIPath(updateReq.Organization), updateReq.Database)
+	path := joinPath(databasesAPIPath(updateReq.Organization), updateReq.Database)
 	req, err := ds.client.newRequest(http.MethodPatch, path, updateReq)
 	if err != nil {
 		return nil, fmt.Errorf("error creating request for update database settings: %w", err)
@@ -310,7 +309,7 @@ func (ds *databasesService) UpdateSettings(ctx context.Context, updateReq *Updat
 }
 
 func (ds *databasesService) GetThrottler(ctx context.Context, getReq *GetDatabaseThrottlerRequest) (*DatabaseThrottler, error) {
-	pathStr := path.Join(databasesAPIPath(getReq.Organization), getReq.Database, "throttler")
+	pathStr := joinPath(databasesAPIPath(getReq.Organization), getReq.Database, "throttler")
 	req, err := ds.client.newRequest(http.MethodGet, pathStr, nil)
 	if err != nil {
 		return nil, fmt.Errorf("error creating request for get database throttler: %w", err)
@@ -325,7 +324,7 @@ func (ds *databasesService) GetThrottler(ctx context.Context, getReq *GetDatabas
 }
 
 func (ds *databasesService) UpdateThrottler(ctx context.Context, updateReq *UpdateDatabaseThrottlerRequest) (*DatabaseThrottler, error) {
-	pathStr := path.Join(databasesAPIPath(updateReq.Organization), updateReq.Database, "throttler")
+	pathStr := joinPath(databasesAPIPath(updateReq.Organization), updateReq.Database, "throttler")
 	req, err := ds.client.newRequest(http.MethodPatch, pathStr, updateReq)
 	if err != nil {
 		return nil, fmt.Errorf("error creating request for update database throttler: %w", err)
@@ -352,7 +351,7 @@ func (ds *databasesService) DisableAggressiveCutover(ctx context.Context, disabl
 }
 
 func (ds *databasesService) doAggressiveCutover(ctx context.Context, method string, acReq *AggressiveCutoverRequest, action string) (*AggressiveCutover, error) {
-	pathStr := path.Join(databasesAPIPath(acReq.Organization), acReq.Database, "aggressive-cutover")
+	pathStr := joinPath(databasesAPIPath(acReq.Organization), acReq.Database, "aggressive-cutover")
 	req, err := ds.client.newRequest(method, pathStr, nil)
 	if err != nil {
 		return nil, fmt.Errorf("error creating request for %s database aggressive cutover: %w", action, err)
@@ -367,5 +366,5 @@ func (ds *databasesService) doAggressiveCutover(ctx context.Context, method stri
 }
 
 func databasesAPIPath(org string) string {
-	return path.Join("v1/organizations", org, "databases")
+	return joinPath("v1/organizations", org, "databases")
 }

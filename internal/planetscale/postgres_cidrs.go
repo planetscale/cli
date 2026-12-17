@@ -4,7 +4,6 @@ import (
 	"context"
 	"fmt"
 	"net/http"
-	"path"
 	"time"
 )
 
@@ -160,9 +159,9 @@ func (s *postgresCIDRsService) Delete(ctx context.Context, deleteReq *DeletePost
 }
 
 func postgresCIDRsAPIPath(org, db string) string {
-	return path.Join("v1/organizations", org, "databases", db, "cidrs")
+	return joinPath("v1/organizations", org, "databases", db, "cidrs")
 }
 
 func postgresCIDRAPIPath(org, db, id string) string {
-	return path.Join(postgresCIDRsAPIPath(org, db), id)
+	return joinPath(postgresCIDRsAPIPath(org, db), id)
 }

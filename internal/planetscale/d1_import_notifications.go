@@ -4,7 +4,6 @@ import (
 	"context"
 	"fmt"
 	"net/http"
-	"path"
 )
 
 type D1ImportNotificationsService interface {
@@ -73,7 +72,7 @@ func (s *d1ImportNotificationsService) Create(ctx context.Context, req *CreateD1
 		Message:     req.Message,
 	}
 
-	p := path.Join("internal/organizations", req.Organization, "databases", req.Database, "d1-import-notifications")
+	p := joinPath("internal/organizations", req.Organization, "databases", req.Database, "d1-import-notifications")
 	httpReq, err := s.client.newRequest(http.MethodPost, p, body)
 	if err != nil {
 		return err

@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"net/http"
 	"net/url"
-	"path"
 	"strconv"
 )
 
@@ -87,11 +86,11 @@ type materializeService struct {
 var _ MaterializeService = &materializeService{}
 
 func materializeWorkflowsAPIPath(org, db, branch string) string {
-	return path.Join(databaseBranchAPIPath(org, db, branch), "materialize", "workflows")
+	return joinPath(databaseBranchAPIPath(org, db, branch), "materialize", "workflows")
 }
 
 func materializeWorkflowAPIPath(org, db, branch, workflow string) string {
-	return path.Join(materializeWorkflowsAPIPath(org, db, branch), workflow)
+	return joinPath(materializeWorkflowsAPIPath(org, db, branch), workflow)
 }
 
 func (s *materializeService) Create(ctx context.Context, req *MaterializeCreateRequest) (json.RawMessage, error) {
@@ -126,7 +125,7 @@ func (s *materializeService) Show(ctx context.Context, req *MaterializeShowReque
 }
 
 func (s *materializeService) Start(ctx context.Context, req *MaterializeStartRequest) (json.RawMessage, error) {
-	p := path.Join(materializeWorkflowAPIPath(req.Organization, req.Database, req.Branch, req.Workflow), "start")
+	p := joinPath(materializeWorkflowAPIPath(req.Organization, req.Database, req.Branch, req.Workflow), "start")
 	httpReq, err := s.client.newRequest(http.MethodPost, p, req)
 	if err != nil {
 		return nil, fmt.Errorf("error creating http request: %w", err)
@@ -139,7 +138,7 @@ func (s *materializeService) Start(ctx context.Context, req *MaterializeStartReq
 }
 
 func (s *materializeService) Stop(ctx context.Context, req *MaterializeStopRequest) (json.RawMessage, error) {
-	p := path.Join(materializeWorkflowAPIPath(req.Organization, req.Database, req.Branch, req.Workflow), "stop")
+	p := joinPath(materializeWorkflowAPIPath(req.Organization, req.Database, req.Branch, req.Workflow), "stop")
 	httpReq, err := s.client.newRequest(http.MethodPost, p, req)
 	if err != nil {
 		return nil, fmt.Errorf("error creating http request: %w", err)
@@ -152,7 +151,7 @@ func (s *materializeService) Stop(ctx context.Context, req *MaterializeStopReque
 }
 
 func (s *materializeService) Cancel(ctx context.Context, req *MaterializeCancelRequest) (json.RawMessage, error) {
-	p := path.Join(materializeWorkflowAPIPath(req.Organization, req.Database, req.Branch, req.Workflow), "cancel")
+	p := joinPath(materializeWorkflowAPIPath(req.Organization, req.Database, req.Branch, req.Workflow), "cancel")
 	httpReq, err := s.client.newRequest(http.MethodPost, p, req)
 	if err != nil {
 		return nil, fmt.Errorf("error creating http request: %w", err)

@@ -5,7 +5,6 @@ import (
 	"fmt"
 	"net/http"
 	"net/url"
-	"path"
 	"time"
 )
 
@@ -360,7 +359,7 @@ func (s *keyspacesService) Get(ctx context.Context, getReq *GetKeyspaceRequest) 
 
 // UpdateReadOnlyRegions configures a keyspace's read-only regions.
 func (s *keyspacesService) UpdateReadOnlyRegions(ctx context.Context, updateReq *UpdateReadOnlyRegionsRequest) ([]*ReadOnlyRegionKeyspace, error) {
-	pathStr := path.Join(keyspaceAPIPath(updateReq.Organization, updateReq.Database, updateReq.Branch, updateReq.Keyspace), "read-only-regions")
+	pathStr := joinPath(keyspaceAPIPath(updateReq.Organization, updateReq.Database, updateReq.Branch, updateReq.Keyspace), "read-only-regions")
 	req, err := s.client.newRequest(http.MethodPut, pathStr, updateReq)
 	if err != nil {
 		return nil, fmt.Errorf("error creating http request: %w", err)
@@ -434,7 +433,7 @@ func (s *keyspacesService) Delete(ctx context.Context, deleteReq *DeleteKeyspace
 
 // VSchema returns the VSchema for a keyspace in a branch
 func (s *keyspacesService) VSchema(ctx context.Context, getReq *GetKeyspaceVSchemaRequest) (*VSchema, error) {
-	pathStr := path.Join(keyspaceAPIPath(getReq.Organization, getReq.Database, getReq.Branch, getReq.Keyspace), "vschema")
+	pathStr := joinPath(keyspaceAPIPath(getReq.Organization, getReq.Database, getReq.Branch, getReq.Keyspace), "vschema")
 	req, err := s.client.newRequest(http.MethodGet, pathStr, nil)
 	if err != nil {
 		return nil, fmt.Errorf("error creating http request: %w", err)
@@ -449,7 +448,7 @@ func (s *keyspacesService) VSchema(ctx context.Context, getReq *GetKeyspaceVSche
 }
 
 func (s *keyspacesService) UpdateVSchema(ctx context.Context, updateReq *UpdateKeyspaceVSchemaRequest) (*VSchema, error) {
-	pathStr := path.Join(keyspaceAPIPath(updateReq.Organization, updateReq.Database, updateReq.Branch, updateReq.Keyspace), "vschema")
+	pathStr := joinPath(keyspaceAPIPath(updateReq.Organization, updateReq.Database, updateReq.Branch, updateReq.Keyspace), "vschema")
 	req, err := s.client.newRequest(http.MethodPatch, pathStr, updateReq)
 	if err != nil {
 		return nil, fmt.Errorf("error creating http request: %w", err)
@@ -489,23 +488,23 @@ func (s *keyspacesService) CancelResize(ctx context.Context, cancelReq *CancelKe
 }
 
 func keyspacesAPIPath(org, db, branch string) string {
-	return path.Join(databaseBranchAPIPath(org, db, branch), "keyspaces")
+	return joinPath(databaseBranchAPIPath(org, db, branch), "keyspaces")
 }
 
 func keyspacesExternalAPIPath(org, db, branch string) string {
-	return path.Join(keyspacesAPIPath(org, db, branch), "external")
+	return joinPath(keyspacesAPIPath(org, db, branch), "external")
 }
 
 func keyspacesExternalLintAPIPath(org, db, branch string) string {
-	return path.Join(keyspacesExternalAPIPath(org, db, branch), "lint")
+	return joinPath(keyspacesExternalAPIPath(org, db, branch), "lint")
 }
 
 func keyspaceAPIPath(org, db, branch, keyspace string) string {
-	return path.Join(keyspacesAPIPath(org, db, branch), keyspace)
+	return joinPath(keyspacesAPIPath(org, db, branch), keyspace)
 }
 
 func keyspaceResizesAPIPath(org, db, branch, keyspace string) string {
-	return path.Join(keyspaceAPIPath(org, db, branch, keyspace), "resizes")
+	return joinPath(keyspaceAPIPath(org, db, branch, keyspace), "resizes")
 }
 
 type keyspaceResizesResponse struct {
@@ -535,7 +534,7 @@ func (s *keyspacesService) ResizeStatus(ctx context.Context, resizeReq *Keyspace
 }
 
 func keyspaceRolloutStatusAPIPath(org, db, branch, keyspace string) string {
-	return path.Join(keyspaceAPIPath(org, db, branch, keyspace), "rollout-status")
+	return joinPath(keyspaceAPIPath(org, db, branch, keyspace), "rollout-status")
 }
 
 func (s *keyspacesService) RolloutStatus(ctx context.Context, rolloutReq *KeyspaceRolloutStatusRequest) (*KeyspaceRollout, error) {
