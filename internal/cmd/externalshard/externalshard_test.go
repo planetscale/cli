@@ -55,6 +55,11 @@ func TestExternalShardCmdMetadata(t *testing.T) {
 	c.Assert(cmd.Aliases, qt.DeepEquals, []string{"ext-shard"})
 }
 
+func TestFormatConnectionKeepsPortWithoutDatabase(t *testing.T) {
+	c := qt.New(t)
+	c.Assert(formatConnection(&ps.NekiExternalShardDataSourceName{Host: "db.example.com", Port: 5432}), qt.Equals, "db.example.com:5432")
+}
+
 func TestExternalShardListCmd(t *testing.T) {
 	c := qt.New(t)
 	var out bytes.Buffer

@@ -82,13 +82,14 @@ func formatConnection(dsn *ps.NekiExternalShardDataSourceName) string {
 	if dsn == nil || dsn.Host == "" {
 		return "-"
 	}
-	if dsn.Port > 0 && dsn.Database != "" {
-		return fmt.Sprintf("%s:%d/%s", dsn.Host, dsn.Port, dsn.Database)
+	out := dsn.Host
+	if dsn.Port > 0 {
+		out = fmt.Sprintf("%s:%d", out, dsn.Port)
 	}
 	if dsn.Database != "" {
-		return fmt.Sprintf("%s/%s", dsn.Host, dsn.Database)
+		out += "/" + dsn.Database
 	}
-	return dsn.Host
+	return out
 }
 
 // resolveExternalShardID resolves an external shard name or ID to its ID.
