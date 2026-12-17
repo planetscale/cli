@@ -10,6 +10,7 @@ import (
 	"github.com/charmbracelet/lipgloss"
 	"github.com/charmbracelet/x/ansi"
 	live "github.com/planetscale/cli/internal/connections"
+	"github.com/planetscale/cli/internal/printer"
 )
 
 type tableState struct {
@@ -1377,5 +1378,5 @@ func truncateRunes(value string, limit int) string {
 }
 
 func sanitizeFooterText(value string) string {
-	return live.SanitizeDisplayText(value)
+	return printer.SanitizeDisplayText(value)
 }

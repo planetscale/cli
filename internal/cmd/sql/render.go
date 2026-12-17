@@ -7,6 +7,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/planetscale/cli/internal/cmdutil"
+	"github.com/planetscale/cli/internal/printer"
 	"github.com/planetscale/cli/internal/sqlquery"
 )
 
@@ -48,7 +49,7 @@ func formatValue(v any) string {
 	if v == nil {
 		return "NULL"
 	}
-	return fmt.Sprintf("%v", v)
+	return printer.SanitizeMultilineDisplayText(fmt.Sprintf("%v", v))
 }
 
 // cellWidth returns the display width of a value, using its longest line so
@@ -66,9 +67,11 @@ func cellWidth(s string) int {
 // renderTable writes rows as a mysql-style ASCII table, with columns in the
 // order the server returned them.
 func renderTable(w io.Writer, columns []string, rows []map[string]any) {
+	headers := make([]string, len(columns))
 	widths := make([]int, len(columns))
 	for i, col := range columns {
-		widths[i] = utf8.RuneCountInString(col)
+		headers[i] = printer.SanitizeDisplayText(col)
+		widths[i] = utf8.RuneCountInString(headers[i])
 	}
 	cells := make([][]string, len(rows))
 	for r, row := range rows {
@@ -90,7 +93,7 @@ func renderTable(w io.Writer, columns []string, rows []map[string]any) {
 	border.WriteString("+\n")
 
 	fmt.Fprint(w, border.String())
-	writeTableRow(w, columns, widths)
+	writeTableRow(w, headers, widths)
 	fmt.Fprint(w, border.String())
 	for _, row := range cells {
 		writeTableRow(w, row, widths)
@@ -129,16 +132,18 @@ func writeTableRow(w io.Writer, cells []string, widths []int) {
 // renderVertical writes rows in the mysql \G style: one column per line,
 // column names right-aligned, in the order the server returned them.
 func renderVertical(w io.Writer, columns []string, rows []map[string]any) {
+	names := make([]string, len(columns))
 	nameWidth := 0
-	for _, col := range columns {
-		if l := utf8.RuneCountInString(col); l > nameWidth {
+	for i, col := range columns {
+		names[i] = printer.SanitizeDisplayText(col)
+		if l := utf8.RuneCountInString(names[i]); l > nameWidth {
 			nameWidth = l
 		}
 	}
 	for i, row := range rows {
 		fmt.Fprintf(w, "*************************** %d. row ***************************\n", i+1)
-		for _, col := range columns {
-			fmt.Fprintf(w, "%*s: %s\n", nameWidth, col, formatValue(row[col]))
+		for j, col := range columns {
+			fmt.Fprintf(w, "%*s: %s\n", nameWidth, names[j], formatValue(row[col]))
 		}
 	}
 }
