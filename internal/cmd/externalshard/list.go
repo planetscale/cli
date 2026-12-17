@@ -52,7 +52,7 @@ func ListCmd(ch *cmdutil.Helper) *cobra.Command {
 	}
 
 	cmd.Flags().IntVar(&flags.page, "page", 0, "Page number to fetch")
-	cmd.Flags().IntVar(&flags.perPage, "per-page", 0, "Number of results per page")
+	cmd.Flags().IntVar(&flags.perPage, "per-page", 100, "Number of results per page")
 
 	return cmd
 }
