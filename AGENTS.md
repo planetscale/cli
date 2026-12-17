@@ -937,10 +937,16 @@ pscale branch external-shard create <database> <branch> <name> --org <org> --for
 # Connect to a PlanetScale Postgres branch in the same organization (ID from `pscale branch list`)
 pscale branch external-shard create <database> <branch> <name> --org <org> --format json \
   --postgres-branch <postgres-branch-id>
+
+# Change the sidecar, rotate a password, or remove the replica connection
+pscale branch external-shard update <database> <branch> <external-shard-id> --org <org> --format json --replicas 1 --cluster-size PS-20E
+pscale branch external-shard update <database> <branch> <external-shard-id> --org <org> --format json --primary-password <password>
+pscale branch external-shard update <database> <branch> <external-shard-id> --org <org> --format json --remove-replica
 ```
 
 - `create` needs either `--postgres-branch` or the `--primary-*` flags. With `--postgres-branch`, PlanetScale creates a role for the external shard on that branch and deletes it with the shard; `--postgres-database` (default `postgres`) picks the database on that branch.
 - `--replicas` is the number of sidecar replicas (default 0), `--cluster-size` the external sidecar size (default `PS-10E`), and `--read-only` makes the primary sidecar read-only.
+- `update` sends only the flags you pass. Changing a connection's host, port, user, or database also requires its password. Size and replica changes are applied asynchronously.
 - Ask the user for connection passwords; do not invent credentials.
 
 ## Neki configuration profiles

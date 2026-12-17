@@ -244,3 +244,96 @@ func TestCreateCmdConnectionFlags(t *testing.T) {
 		})
 	}
 }
+
+func TestUpdateCmd(t *testing.T) {
+	c := qt.New(t)
+	var out bytes.Buffer
+	svc := &mock.NekiExternalShardsService{
+		UpdateFn: func(_ context.Context, req *ps.UpdateNekiExternalShardRequest) (*ps.NekiExternalShard, error) {
+			replicas, size := 2, "PS-20E"
+			c.Assert(req, qt.DeepEquals, &ps.UpdateNekiExternalShardRequest{
+				Organization:  "acme",
+				Database:      "app",
+				Branch:        "main",
+				ExternalShard: "ext-1",
+				Replicas:      &replicas,
+				ClusterSize:   &size,
+				Primary:       &ps.NekiExternalShardConnection{Host: "new.example.com", Password: "secret"},
+			})
+			return testExternalShard(), nil
+		},
+	}
+
+	cmd := UpdateCmd(testHelper(svc, &out))
+	cmd.SetArgs([]string{"app", "main", "ext-1", "--replicas", "2", "--cluster-size", "PS-20E",
+		"--primary-host", "new.example.com", "--primary-password", "secret"})
+	c.Assert(cmd.Execute(), qt.IsNil)
+	c.Assert(out.String(), qt.JSONEquals, testExternalShard())
+}
+
+func TestUpdateCmdSendsOnlySetFields(t *testing.T) {
+	tests := []struct {
+		name string
+		args []string
+		body map[string]any
+	}{
+		{"zero replicas", []string{"--replicas", "0"}, map[string]any{"replicas": 0}},
+		{"remove replica", []string{"--remove-replica"}, map[string]any{"replica": nil}},
+		{"replica password", []string{"--replica-password", "rotated"}, map[string]any{"replica": map[string]any{"password": "rotated"}}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			c := qt.New(t)
+			var out bytes.Buffer
+			svc := &mock.NekiExternalShardsService{
+				UpdateFn: func(_ context.Context, req *ps.UpdateNekiExternalShardRequest) (*ps.NekiExternalShard, error) {
+					body, err := json.Marshal(req)
+					c.Assert(err, qt.IsNil)
+					c.Assert(string(body), qt.JSONEquals, tt.body)
+					return testExternalShard(), nil
+				},
+			}
+
+			cmd := UpdateCmd(testHelper(svc, &out))
+			cmd.SetArgs(append([]string{"app", "main", "ext-1"}, tt.args...))
+			c.Assert(cmd.Execute(), qt.IsNil)
+			c.Assert(svc.UpdateFnInvoked, qt.IsTrue)
+		})
+	}
+}
+
+func TestUpdateCmdValidation(t *testing.T) {
+	tests := []struct {
+		name string
+		args []string
+		err  string
+	}{
+		{"no flags", nil, `at least one update flag is required`},
+		{"remove and set replica", []string{"--remove-replica", "--replica-host", "h"}, `(?s).*\[remove-replica replica-host\] were all set`},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			c := qt.New(t)
+			var out bytes.Buffer
+			svc := &mock.NekiExternalShardsService{}
+			cmd := UpdateCmd(testHelper(svc, &out))
+			cmd.SetArgs(append([]string{"app", "main", "ext-1"}, tt.args...))
+			c.Assert(cmd.Execute(), qt.ErrorMatches, tt.err)
+			c.Assert(svc.UpdateFnInvoked, qt.IsFalse)
+		})
+	}
+}
+
+func TestUpdateCmdNotFound(t *testing.T) {
+	c := qt.New(t)
+	var out bytes.Buffer
+	svc := &mock.NekiExternalShardsService{
+		UpdateFn: func(context.Context, *ps.UpdateNekiExternalShardRequest) (*ps.NekiExternalShard, error) {
+			return nil, &ps.Error{Code: ps.ErrNotFound}
+		},
+	}
+
+	cmd := UpdateCmd(testHelper(svc, &out))
+	cmd.SetArgs([]string{"app", "main", "missing", "--replicas", "1"})
+	c.Assert(cmd.Execute(), qt.ErrorMatches, `(?s)external shard.*missing.*does not exist.*`)
+}
