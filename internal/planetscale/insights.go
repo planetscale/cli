@@ -3,7 +3,6 @@ package planetscale
 import (
 	"context"
 	"net/http"
-	"path"
 	"time"
 )
 
@@ -340,7 +339,7 @@ func (s *queryInsightsService) ListQueries(ctx context.Context, request *ListQue
 func (s *queryInsightsService) ListErrors(ctx context.Context, request *ListQueryInsightsErrorsRequest, opts ...ListOption) ([]*QueryInsightError, error) {
 	listOpts := defaultListOptions(opts...)
 
-	req, err := s.client.newRequest(http.MethodGet, path.Join(insightsAPIPath(request.Organization, request.Database, request.Branch), "errors"), nil, WithQueryParams(*listOpts.URLValues))
+	req, err := s.client.newRequest(http.MethodGet, joinPath(insightsAPIPath(request.Organization, request.Database, request.Branch), "errors"), nil, WithQueryParams(*listOpts.URLValues))
 	if err != nil {
 		return nil, err
 	}
@@ -356,7 +355,7 @@ func (s *queryInsightsService) ListErrors(ctx context.Context, request *ListQuer
 func (s *queryInsightsService) ListErrorQueries(ctx context.Context, request *ListErrorQueriesRequest, opts ...ListOption) ([]*QuerySample, error) {
 	listOpts := defaultListOptions(opts...)
 
-	pathStr := path.Join(insightsAPIPath(request.Organization, request.Database, request.Branch), "errors", request.Fingerprint)
+	pathStr := joinPath(insightsAPIPath(request.Organization, request.Database, request.Branch), "errors", request.Fingerprint)
 	req, err := s.client.newRequest(http.MethodGet, pathStr, nil, WithQueryParams(*listOpts.URLValues))
 	if err != nil {
 		return nil, err
@@ -373,7 +372,7 @@ func (s *queryInsightsService) ListErrorQueries(ctx context.Context, request *Li
 func (s *queryInsightsService) ListAnomalies(ctx context.Context, request *ListAnomaliesRequest, opts ...ListOption) ([]*Anomaly, error) {
 	listOpts := defaultListOptions(opts...)
 
-	req, err := s.client.newRequest(http.MethodGet, path.Join(insightsAPIPath(request.Organization, request.Database, request.Branch), "anomalies"), nil, WithQueryParams(*listOpts.URLValues))
+	req, err := s.client.newRequest(http.MethodGet, joinPath(insightsAPIPath(request.Organization, request.Database, request.Branch), "anomalies"), nil, WithQueryParams(*listOpts.URLValues))
 	if err != nil {
 		return nil, err
 	}
@@ -387,7 +386,7 @@ func (s *queryInsightsService) ListAnomalies(ctx context.Context, request *ListA
 }
 
 func (s *queryInsightsService) GetAnomaly(ctx context.Context, request *GetAnomalyRequest) (*Anomaly, error) {
-	pathStr := path.Join(insightsAPIPath(request.Organization, request.Database, request.Branch), "anomalies", request.AnomalyID)
+	pathStr := joinPath(insightsAPIPath(request.Organization, request.Database, request.Branch), "anomalies", request.AnomalyID)
 	req, err := s.client.newRequest(http.MethodGet, pathStr, nil)
 	if err != nil {
 		return nil, err
@@ -424,7 +423,7 @@ func (s *queryInsightsService) ListQuerySamples(ctx context.Context, request *Li
 func (s *queryInsightsService) ListQueryTrafficBudgets(ctx context.Context, request *ListQueryTrafficBudgetsRequest, opts ...ListOption) ([]*TrafficBudget, error) {
 	listOpts := defaultListOptions(opts...)
 
-	pathStr := path.Join(insightsFingerprintAPIPath(request.Organization, request.Database, request.Branch, request.Fingerprint), "traffic", "budgets")
+	pathStr := joinPath(insightsFingerprintAPIPath(request.Organization, request.Database, request.Branch, request.Fingerprint), "traffic", "budgets")
 	req, err := s.client.newRequest(http.MethodGet, pathStr, nil, WithQueryParams(*listOpts.URLValues))
 	if err != nil {
 		return nil, err
@@ -439,7 +438,7 @@ func (s *queryInsightsService) ListQueryTrafficBudgets(ctx context.Context, requ
 }
 
 func (s *queryInsightsService) GetQuery(ctx context.Context, request *GetQueryRequest) (*Query, error) {
-	pathStr := path.Join(insightsAPIPath(request.Organization, request.Database, request.Branch), "queries", request.QueryID)
+	pathStr := joinPath(insightsAPIPath(request.Organization, request.Database, request.Branch), "queries", request.QueryID)
 	req, err := s.client.newRequest(http.MethodGet, pathStr, nil)
 	if err != nil {
 		return nil, err
@@ -456,7 +455,7 @@ func (s *queryInsightsService) GetQuery(ctx context.Context, request *GetQueryRe
 func (s *queryInsightsService) GetQuerySummary(ctx context.Context, request *GetQuerySummaryRequest, opts ...ListOption) (*QuerySummary, error) {
 	listOpts := defaultListOptions(opts...)
 
-	pathStr := path.Join(insightsFingerprintAPIPath(request.Organization, request.Database, request.Branch, request.Fingerprint), "summary")
+	pathStr := joinPath(insightsFingerprintAPIPath(request.Organization, request.Database, request.Branch, request.Fingerprint), "summary")
 	req, err := s.client.newRequest(http.MethodGet, pathStr, nil, WithQueryParams(*listOpts.URLValues))
 	if err != nil {
 		return nil, err
@@ -471,9 +470,9 @@ func (s *queryInsightsService) GetQuerySummary(ctx context.Context, request *Get
 }
 
 func insightsAPIPath(org, db, branch string) string {
-	return path.Join("v1/organizations", org, "databases", db, "branches", branch, "insights")
+	return joinPath("v1/organizations", org, "databases", db, "branches", branch, "insights")
 }
 
 func insightsFingerprintAPIPath(org, db, branch, fingerprint string) string {
-	return path.Join(insightsAPIPath(org, db, branch), fingerprint)
+	return joinPath(insightsAPIPath(org, db, branch), fingerprint)
 }

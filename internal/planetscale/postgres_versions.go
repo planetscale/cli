@@ -5,7 +5,6 @@ import (
 	"fmt"
 	"net/http"
 	"net/url"
-	"path"
 )
 
 type PostgresVersion struct {
@@ -39,7 +38,7 @@ type PostgresVersionsService interface {
 type postgresVersionsService struct{ client *Client }
 
 func (s *postgresVersionsService) ListForOrganization(ctx context.Context, r *ListOrganizationPostgresVersionsRequest) ([]PostgresVersion, error) {
-	endpoint := path.Join(organizationsAPIPath, r.Organization, "postgres-versions")
+	endpoint := joinPath(organizationsAPIPath, r.Organization, "postgres-versions")
 	query := url.Values{}
 	if r.Engine != "" {
 		query.Set("engine", string(r.Engine))
@@ -48,7 +47,7 @@ func (s *postgresVersionsService) ListForOrganization(ctx context.Context, r *Li
 }
 
 func (s *postgresVersionsService) ListForBranch(ctx context.Context, r *ListBranchPostgresVersionsRequest) ([]PostgresVersion, error) {
-	endpoint := path.Join(databaseBranchAPIPath(r.Organization, r.Database, r.Branch), "postgres-versions")
+	endpoint := joinPath(databaseBranchAPIPath(r.Organization, r.Database, r.Branch), "postgres-versions")
 	return s.list(ctx, endpoint)
 }
 

@@ -4,7 +4,6 @@ import (
 	"context"
 	"fmt"
 	"net/http"
-	"path"
 	"time"
 )
 
@@ -110,9 +109,9 @@ func (s *postgresSwitchoversService) Create(ctx context.Context, createReq *Crea
 }
 
 func postgresSwitchoversAPIPath(org, db, branch string) string {
-	return path.Join("v1/organizations", org, "databases", db, "branches", branch, "switchovers")
+	return joinPath("v1/organizations", org, "databases", db, "branches", branch, "switchovers")
 }
 
 func postgresSwitchoverAPIPath(org, db, branch, id string) string {
-	return path.Join(postgresSwitchoversAPIPath(org, db, branch), id)
+	return joinPath(postgresSwitchoversAPIPath(org, db, branch), id)
 }

@@ -4,7 +4,6 @@ import (
 	"context"
 	"fmt"
 	"net/http"
-	"path"
 	"time"
 )
 
@@ -140,7 +139,7 @@ func (s *nekiAdminsService) ListSizeSKUs(ctx context.Context, r *ListNekiAdminSi
 }
 
 func (s *nekiAdminsService) ListParameters(ctx context.Context, r *ListNekiAdminParametersRequest) ([]*NekiParameter, error) {
-	request, err := s.client.newRequest(http.MethodGet, path.Join(nekiAdminAPIPath(r.Organization, r.Database, r.Branch), "parameters"), nil)
+	request, err := s.client.newRequest(http.MethodGet, joinPath(nekiAdminAPIPath(r.Organization, r.Database, r.Branch), "parameters"), nil)
 	if err != nil {
 		return nil, fmt.Errorf("error creating request to list admin parameters: %w", err)
 	}
@@ -188,17 +187,17 @@ func (s *nekiAdminsService) CancelChange(ctx context.Context, r *CancelNekiAdmin
 }
 
 func nekiAdminSizeSKUsAPIPath(org, database, branch string) string {
-	return path.Join(databaseBranchAPIPath(org, database, branch), "admin-size-skus")
+	return joinPath(databaseBranchAPIPath(org, database, branch), "admin-size-skus")
 }
 
 func nekiAdminAPIPath(org, database, branch string) string {
-	return path.Join(databaseBranchAPIPath(org, database, branch), "admin")
+	return joinPath(databaseBranchAPIPath(org, database, branch), "admin")
 }
 
 func nekiAdminChangesAPIPath(org, database, branch string) string {
-	return path.Join(nekiAdminAPIPath(org, database, branch), "change-requests")
+	return joinPath(nekiAdminAPIPath(org, database, branch), "change-requests")
 }
 
 func nekiAdminChangeAPIPath(org, database, branch, change string) string {
-	return path.Join(nekiAdminChangesAPIPath(org, database, branch), change)
+	return joinPath(nekiAdminChangesAPIPath(org, database, branch), change)
 }

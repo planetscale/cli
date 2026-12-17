@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/http"
-	"path"
 	"time"
 )
 
@@ -199,9 +198,9 @@ func (s *nekiExternalShardsService) Delete(ctx context.Context, r *DeleteNekiExt
 }
 
 func nekiExternalShardsAPIPath(org, database, branch string) string {
-	return path.Join(databaseBranchAPIPath(org, database, branch), "external-shards")
+	return joinPath(databaseBranchAPIPath(org, database, branch), "external-shards")
 }
 
 func nekiExternalShardAPIPath(org, database, branch, shard string) string {
-	return path.Join(nekiExternalShardsAPIPath(org, database, branch), shard)
+	return joinPath(nekiExternalShardsAPIPath(org, database, branch), shard)
 }

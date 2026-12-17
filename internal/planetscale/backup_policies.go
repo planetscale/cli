@@ -4,7 +4,6 @@ import (
 	"context"
 	"fmt"
 	"net/http"
-	"path"
 	"time"
 )
 
@@ -175,9 +174,9 @@ func (s *backupPoliciesService) Delete(ctx context.Context, deleteReq *DeleteBac
 }
 
 func backupPoliciesAPIPath(org, db string) string {
-	return path.Join("v1/organizations", org, "databases", db, "backup-policies")
+	return joinPath("v1/organizations", org, "databases", db, "backup-policies")
 }
 
 func backupPolicyAPIPath(org, db, policy string) string {
-	return path.Join(backupPoliciesAPIPath(org, db), policy)
+	return joinPath(backupPoliciesAPIPath(org, db), policy)
 }

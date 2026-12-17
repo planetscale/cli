@@ -4,7 +4,6 @@ import (
 	"context"
 	"fmt"
 	"net/http"
-	"path"
 )
 
 // RunBranchMaintenanceRequest encapsulates the request for running maintenance
@@ -43,5 +42,5 @@ func (s *branchMaintenanceService) Run(ctx context.Context, runReq *RunBranchMai
 }
 
 func branchMaintenanceAPIPath(org, db, branch string) string {
-	return path.Join(databasesAPIPath(org), db, "branches", branch, "maintenance")
+	return joinPath(databasesAPIPath(org), db, "branches", branch, "maintenance")
 }

@@ -4,7 +4,6 @@ import (
 	"context"
 	"net/http"
 	"net/url"
-	"path"
 	"time"
 )
 
@@ -220,9 +219,9 @@ func (s *trafficBudgetsService) Delete(ctx context.Context, deleteReq *DeleteTra
 }
 
 func trafficBudgetsAPIPath(org, db, branch string) string {
-	return path.Join(databaseBranchAPIPath(org, db, branch), "traffic", "budgets")
+	return joinPath(databaseBranchAPIPath(org, db, branch), "traffic", "budgets")
 }
 
 func trafficBudgetAPIPath(org, db, branch, budgetID string) string {
-	return path.Join(trafficBudgetsAPIPath(org, db, branch), budgetID)
+	return joinPath(trafficBudgetsAPIPath(org, db, branch), budgetID)
 }

@@ -4,7 +4,6 @@ import (
 	"context"
 	"fmt"
 	"net/http"
-	"path"
 	"time"
 )
 
@@ -228,17 +227,17 @@ func (d *passwordsService) Renew(ctx context.Context, renewReq *RenewDatabaseBra
 }
 
 func passwordBranchAPIPath(org, db, branch, password string) string {
-	return path.Join(passwordsBranchAPIPath(org, db, branch), password)
+	return joinPath(passwordsBranchAPIPath(org, db, branch), password)
 }
 
 func passwordsBranchAPIPath(org, db, branch string) string {
-	return path.Join(databaseBranchAPIPath(org, db, branch), "passwords")
+	return joinPath(databaseBranchAPIPath(org, db, branch), "passwords")
 }
 
 func passwordsAPIPath(org, db string) string {
-	return path.Join(databasesAPIPath(org), db, "passwords")
+	return joinPath(databasesAPIPath(org), db, "passwords")
 }
 
 func passwordRenewAPIPath(org, db, branch, password string) string {
-	return path.Join(passwordBranchAPIPath(org, db, branch, password), "renew")
+	return joinPath(passwordBranchAPIPath(org, db, branch, password), "renew")
 }

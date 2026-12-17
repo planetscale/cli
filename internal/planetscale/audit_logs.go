@@ -5,7 +5,6 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
-	"path"
 	"time"
 )
 
@@ -139,5 +138,5 @@ func (o *auditlogsService) List(ctx context.Context, listReq *ListAuditLogsReque
 }
 
 func auditlogsAPIPath(org string) string {
-	return path.Join(organizationsAPIPath, org, "audit-log")
+	return joinPath(organizationsAPIPath, org, "audit-log")
 }

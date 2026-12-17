@@ -4,7 +4,6 @@ import (
 	"context"
 	"fmt"
 	"net/http"
-	"path"
 	"time"
 )
 
@@ -114,7 +113,7 @@ type organizationSSOService struct {
 var _ OrganizationSSOService = &organizationSSOService{}
 
 func organizationSSOAPIPath(org string) string {
-	return path.Join(organizationsAPIPath, org, "sso")
+	return joinPath(organizationsAPIPath, org, "sso")
 }
 
 func (s *organizationSSOService) Get(ctx context.Context, getReq *OrganizationSSORequest) (*OrganizationSSO, error) {
@@ -130,19 +129,19 @@ func (s *organizationSSOService) Disable(ctx context.Context, disableReq *Organi
 }
 
 func (s *organizationSSOService) Configure(ctx context.Context, configureReq *OrganizationSSORequest) (*SSOPortal, error) {
-	return s.postPortal(ctx, path.Join(organizationSSOAPIPath(configureReq.Organization), "configure"), "configure organization sso")
+	return s.postPortal(ctx, joinPath(organizationSSOAPIPath(configureReq.Organization), "configure"), "configure organization sso")
 }
 
 func (s *organizationSSOService) EnableDirectory(ctx context.Context, enableReq *OrganizationSSORequest) (*SSOPortal, error) {
-	return s.postPortal(ctx, path.Join(organizationSSOAPIPath(enableReq.Organization), "directory"), "enable organization sso directory")
+	return s.postPortal(ctx, joinPath(organizationSSOAPIPath(enableReq.Organization), "directory"), "enable organization sso directory")
 }
 
 func (s *organizationSSOService) DisableDirectory(ctx context.Context, disableReq *OrganizationSSORequest) (*OrganizationSSO, error) {
-	return s.doSSO(ctx, http.MethodDelete, path.Join(organizationSSOAPIPath(disableReq.Organization), "directory"), "disable organization sso directory")
+	return s.doSSO(ctx, http.MethodDelete, joinPath(organizationSSOAPIPath(disableReq.Organization), "directory"), "disable organization sso directory")
 }
 
 func (s *organizationSSOService) ListDomains(ctx context.Context, listReq *OrganizationSSORequest) ([]*OrganizationDomain, error) {
-	req, err := s.client.newRequest(http.MethodGet, path.Join(organizationSSOAPIPath(listReq.Organization), "domains"), nil)
+	req, err := s.client.newRequest(http.MethodGet, joinPath(organizationSSOAPIPath(listReq.Organization), "domains"), nil)
 	if err != nil {
 		return nil, fmt.Errorf("error creating request for list organization sso domains: %w", err)
 	}
@@ -155,7 +154,7 @@ func (s *organizationSSOService) ListDomains(ctx context.Context, listReq *Organ
 }
 
 func (s *organizationSSOService) GetDomain(ctx context.Context, getReq *OrganizationSSODomainRequest) (*OrganizationDomain, error) {
-	req, err := s.client.newRequest(http.MethodGet, path.Join(organizationSSOAPIPath(getReq.Organization), "domains", getReq.DomainID), nil)
+	req, err := s.client.newRequest(http.MethodGet, joinPath(organizationSSOAPIPath(getReq.Organization), "domains", getReq.DomainID), nil)
 	if err != nil {
 		return nil, fmt.Errorf("error creating request for get organization sso domain: %w", err)
 	}
@@ -168,11 +167,11 @@ func (s *organizationSSOService) GetDomain(ctx context.Context, getReq *Organiza
 }
 
 func (s *organizationSSOService) VerifyDomain(ctx context.Context, verifyReq *OrganizationSSORequest) (*SSOPortal, error) {
-	return s.postPortal(ctx, path.Join(organizationSSOAPIPath(verifyReq.Organization), "domains"), "verify organization sso domain")
+	return s.postPortal(ctx, joinPath(organizationSSOAPIPath(verifyReq.Organization), "domains"), "verify organization sso domain")
 }
 
 func (s *organizationSSOService) DeleteDomain(ctx context.Context, deleteReq *OrganizationSSODomainRequest) error {
-	req, err := s.client.newRequest(http.MethodDelete, path.Join(organizationSSOAPIPath(deleteReq.Organization), "domains", deleteReq.DomainID), nil)
+	req, err := s.client.newRequest(http.MethodDelete, joinPath(organizationSSOAPIPath(deleteReq.Organization), "domains", deleteReq.DomainID), nil)
 	if err != nil {
 		return fmt.Errorf("error creating request for delete organization sso domain: %w", err)
 	}
@@ -191,7 +190,7 @@ func (s *organizationSSOService) ListChanges(ctx context.Context, listReq *ListO
 		listOpts.URLValues.Set("exclude_no_changes", "true")
 	}
 
-	req, err := s.client.newRequest(http.MethodGet, path.Join(organizationSSOAPIPath(listReq.Organization), "changes"), nil, WithQueryParams(*listOpts.URLValues))
+	req, err := s.client.newRequest(http.MethodGet, joinPath(organizationSSOAPIPath(listReq.Organization), "changes"), nil, WithQueryParams(*listOpts.URLValues))
 	if err != nil {
 		return nil, fmt.Errorf("error creating request for list organization sso changes: %w", err)
 	}

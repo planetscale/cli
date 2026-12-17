@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/http"
-	"path"
 	"time"
 )
 
@@ -30,7 +29,7 @@ type UpdateBranchDataTopologyRequest struct {
 }
 
 func (d *databaseBranchesService) DataTopology(ctx context.Context, dataTopologyReq *BranchDataTopologyRequest) (*DataTopology, error) {
-	p := path.Join(databaseBranchAPIPath(dataTopologyReq.Organization, dataTopologyReq.Database, dataTopologyReq.Branch), "data-topology")
+	p := joinPath(databaseBranchAPIPath(dataTopologyReq.Organization, dataTopologyReq.Database, dataTopologyReq.Branch), "data-topology")
 
 	req, err := d.client.newRequest(http.MethodGet, p, nil)
 	if err != nil {
@@ -46,7 +45,7 @@ func (d *databaseBranchesService) DataTopology(ctx context.Context, dataTopology
 }
 
 func (d *databaseBranchesService) UpdateDataTopology(ctx context.Context, updateReq *UpdateBranchDataTopologyRequest) (*DataTopology, error) {
-	p := path.Join(databaseBranchAPIPath(updateReq.Organization, updateReq.Database, updateReq.Branch), "data-topology")
+	p := joinPath(databaseBranchAPIPath(updateReq.Organization, updateReq.Database, updateReq.Branch), "data-topology")
 
 	req, err := d.client.newRequest(http.MethodPut, p, updateReq)
 	if err != nil {

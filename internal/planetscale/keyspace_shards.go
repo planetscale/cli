@@ -4,7 +4,6 @@ import (
 	"context"
 	"fmt"
 	"net/http"
-	"path"
 	"time"
 )
 
@@ -187,7 +186,7 @@ func (s *keyspacesService) CreateShardResize(ctx context.Context, createReq *Cre
 func (s *keyspacesService) GetShardResize(ctx context.Context, getReq *GetKeyspaceShardResizeRequest) (*KeyspaceShardResizeRequest, error) {
 	req, err := s.client.newRequest(
 		http.MethodGet,
-		path.Join(keyspaceShardResizesAPIPath(getReq.Organization, getReq.Database, getReq.Branch, getReq.Keyspace), getReq.ID),
+		joinPath(keyspaceShardResizesAPIPath(getReq.Organization, getReq.Database, getReq.Branch, getReq.Keyspace), getReq.ID),
 		nil,
 	)
 	if err != nil {
@@ -206,7 +205,7 @@ func (s *keyspacesService) GetShardResize(ctx context.Context, getReq *GetKeyspa
 func (s *keyspacesService) CancelShardResize(ctx context.Context, cancelReq *CancelKeyspaceShardResizeRequest) (*KeyspaceShardResizeRequest, error) {
 	req, err := s.client.newRequest(
 		http.MethodDelete,
-		path.Join(keyspaceShardResizesAPIPath(cancelReq.Organization, cancelReq.Database, cancelReq.Branch, cancelReq.Keyspace), cancelReq.ID),
+		joinPath(keyspaceShardResizesAPIPath(cancelReq.Organization, cancelReq.Database, cancelReq.Branch, cancelReq.Keyspace), cancelReq.ID),
 		nil,
 	)
 	if err != nil {
@@ -222,9 +221,9 @@ func (s *keyspacesService) CancelShardResize(ctx context.Context, cancelReq *Can
 }
 
 func keyspaceShardsAPIPath(org, db, branch, keyspace string) string {
-	return path.Join(keyspaceAPIPath(org, db, branch, keyspace), "shards")
+	return joinPath(keyspaceAPIPath(org, db, branch, keyspace), "shards")
 }
 
 func keyspaceShardResizesAPIPath(org, db, branch, keyspace string) string {
-	return path.Join(keyspaceAPIPath(org, db, branch, keyspace), "shard-resizes")
+	return joinPath(keyspaceAPIPath(org, db, branch, keyspace), "shard-resizes")
 }

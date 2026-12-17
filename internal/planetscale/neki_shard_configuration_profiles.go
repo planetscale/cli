@@ -4,7 +4,6 @@ import (
 	"context"
 	"fmt"
 	"net/http"
-	"path"
 	"time"
 )
 
@@ -273,7 +272,7 @@ func (s *nekiShardConfigurationProfilesService) Create(ctx context.Context, r *C
 
 func (s *nekiShardConfigurationProfilesService) Duplicate(ctx context.Context, r *DuplicateNekiShardConfigurationProfileRequest) (*NekiShardConfigurationProfile, error) {
 	profilePath := nekiShardConfigurationProfileAPIPath(r.Organization, r.Database, r.Branch, r.ConfigurationProfile)
-	return s.getProfile(ctx, http.MethodPost, path.Join(profilePath, "duplicate"), r)
+	return s.getProfile(ctx, http.MethodPost, joinPath(profilePath, "duplicate"), r)
 }
 
 func (s *nekiShardConfigurationProfilesService) Update(ctx context.Context, r *UpdateNekiShardConfigurationProfileRequest) (*NekiShardConfigurationProfile, error) {
@@ -304,7 +303,7 @@ func (s *nekiShardConfigurationProfilesService) ListParameters(ctx context.Conte
 	if r.Internal != nil {
 		values.URLValues.Set("internal", fmt.Sprintf("%t", *r.Internal))
 	}
-	request, err := s.client.newRequest(http.MethodGet, path.Join(nekiShardConfigurationProfileAPIPath(r.Organization, r.Database, r.Branch, r.ConfigurationProfile), "parameters"), nil, WithQueryParams(*values.URLValues))
+	request, err := s.client.newRequest(http.MethodGet, joinPath(nekiShardConfigurationProfileAPIPath(r.Organization, r.Database, r.Branch, r.ConfigurationProfile), "parameters"), nil, WithQueryParams(*values.URLValues))
 	if err != nil {
 		return nil, fmt.Errorf("error creating request to list shard configuration profile parameters: %w", err)
 	}
@@ -316,7 +315,7 @@ func (s *nekiShardConfigurationProfilesService) ListParameters(ctx context.Conte
 }
 
 func (s *nekiShardConfigurationProfilesService) ListExtensions(ctx context.Context, r *ListNekiShardConfigurationProfileExtensionsRequest) ([]*NekiExtension, error) {
-	request, err := s.client.newRequest(http.MethodGet, path.Join(nekiShardConfigurationProfileAPIPath(r.Organization, r.Database, r.Branch, r.ConfigurationProfile), "extensions"), nil)
+	request, err := s.client.newRequest(http.MethodGet, joinPath(nekiShardConfigurationProfileAPIPath(r.Organization, r.Database, r.Branch, r.ConfigurationProfile), "extensions"), nil)
 	if err != nil {
 		return nil, fmt.Errorf("error creating request to list shard configuration profile extensions: %w", err)
 	}
@@ -328,7 +327,7 @@ func (s *nekiShardConfigurationProfilesService) ListExtensions(ctx context.Conte
 }
 
 func (s *nekiShardConfigurationProfilesService) RunMaintenance(ctx context.Context, r *RunNekiShardConfigurationProfileMaintenanceRequest) error {
-	request, err := s.client.newRequest(http.MethodPost, path.Join(nekiShardConfigurationProfileAPIPath(r.Organization, r.Database, r.Branch, r.ConfigurationProfile), "maintenance"), nil)
+	request, err := s.client.newRequest(http.MethodPost, joinPath(nekiShardConfigurationProfileAPIPath(r.Organization, r.Database, r.Branch, r.ConfigurationProfile), "maintenance"), nil)
 	if err != nil {
 		return fmt.Errorf("error creating request to run shard configuration profile maintenance: %w", err)
 	}
@@ -336,7 +335,7 @@ func (s *nekiShardConfigurationProfilesService) RunMaintenance(ctx context.Conte
 }
 
 func (s *nekiShardConfigurationProfilesService) RunBulkMaintenance(ctx context.Context, r *RunNekiShardConfigurationProfilesMaintenanceRequest) error {
-	request, err := s.client.newRequest(http.MethodPost, path.Join(nekiShardConfigurationProfilesAPIPath(r.Organization, r.Database, r.Branch), "maintenance"), r)
+	request, err := s.client.newRequest(http.MethodPost, joinPath(nekiShardConfigurationProfilesAPIPath(r.Organization, r.Database, r.Branch), "maintenance"), r)
 	if err != nil {
 		return fmt.Errorf("error creating request to run shard configuration profile maintenance: %w", err)
 	}
@@ -392,21 +391,21 @@ func (s *nekiShardConfigurationProfilesService) getProfile(ctx context.Context, 
 }
 
 func nekiShardConfigurationProfilesAPIPath(org, database, branch string) string {
-	return path.Join(databaseBranchAPIPath(org, database, branch), "configuration-profiles")
+	return joinPath(databaseBranchAPIPath(org, database, branch), "configuration-profiles")
 }
 
 func nekiShardConfigurationProfileAPIPath(org, database, branch, profile string) string {
-	return path.Join(nekiShardConfigurationProfilesAPIPath(org, database, branch), profile)
+	return joinPath(nekiShardConfigurationProfilesAPIPath(org, database, branch), profile)
 }
 
 func nekiDefaultShardConfigurationProfileAPIPath(org, database, branch string) string {
-	return path.Join(databaseBranchAPIPath(org, database, branch), "default-configuration-profile")
+	return joinPath(databaseBranchAPIPath(org, database, branch), "default-configuration-profile")
 }
 
 func nekiShardConfigurationProfileChangesAPIPath(org, database, branch, profile string) string {
-	return path.Join(nekiShardConfigurationProfileAPIPath(org, database, branch, profile), "change-requests")
+	return joinPath(nekiShardConfigurationProfileAPIPath(org, database, branch, profile), "change-requests")
 }
 
 func nekiShardConfigurationProfileChangeAPIPath(org, database, branch, profile, change string) string {
-	return path.Join(nekiShardConfigurationProfileChangesAPIPath(org, database, branch, profile), change)
+	return joinPath(nekiShardConfigurationProfileChangesAPIPath(org, database, branch, profile), change)
 }

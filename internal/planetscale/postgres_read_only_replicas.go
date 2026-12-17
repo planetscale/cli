@@ -4,7 +4,6 @@ import (
 	"context"
 	"fmt"
 	"net/http"
-	"path"
 	"time"
 )
 
@@ -230,21 +229,21 @@ func (s *postgresDedicatedReadReplicasService) Upgrade(ctx context.Context, upgr
 }
 
 func postgresDedicatedReadReplicasAPIPath(org, db, branch string) string {
-	return path.Join(postgresBranchAPIPath(org, db, branch), "read-only-replicas")
+	return joinPath(postgresBranchAPIPath(org, db, branch), "read-only-replicas")
 }
 
 func postgresDedicatedReadReplicaAPIPath(org, db, branch, replica string) string {
-	return path.Join(postgresDedicatedReadReplicasAPIPath(org, db, branch), replica)
+	return joinPath(postgresDedicatedReadReplicasAPIPath(org, db, branch), replica)
 }
 
 // postgresDedicatedReadReplicaDetachmentAPIPath uses the dedicated-read-replicas
 // route. Detachment is not served under the deprecated read-only-replicas path.
 func postgresDedicatedReadReplicaDetachmentAPIPath(org, db, branch, replica string) string {
-	return path.Join(postgresBranchAPIPath(org, db, branch), "dedicated-read-replicas", replica, "detachment")
+	return joinPath(postgresBranchAPIPath(org, db, branch), "dedicated-read-replicas", replica, "detachment")
 }
 
 // postgresDedicatedReadReplicaUpgradeAPIPath uses the dedicated-read-replicas
 // route. Upgrades are not served under the deprecated read-only-replicas path.
 func postgresDedicatedReadReplicaUpgradeAPIPath(org, db, branch, replica string) string {
-	return path.Join(postgresBranchAPIPath(org, db, branch), "dedicated-read-replicas", replica, "upgrade")
+	return joinPath(postgresBranchAPIPath(org, db, branch), "dedicated-read-replicas", replica, "upgrade")
 }

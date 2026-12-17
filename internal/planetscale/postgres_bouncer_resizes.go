@@ -4,7 +4,6 @@ import (
 	"context"
 	"fmt"
 	"net/http"
-	"path"
 	"time"
 )
 
@@ -132,5 +131,5 @@ func (s *postgresBouncersService) CancelResizes(ctx context.Context, cancelReq *
 }
 
 func postgresBouncerResizesAPIPath(org, db, branch, bouncer string) string {
-	return path.Join(postgresBouncerAPIPath(org, db, branch, bouncer), "resizes")
+	return joinPath(postgresBouncerAPIPath(org, db, branch, bouncer), "resizes")
 }

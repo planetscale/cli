@@ -4,7 +4,6 @@ import (
 	"context"
 	"fmt"
 	"net/http"
-	"path"
 	"time"
 )
 
@@ -147,7 +146,7 @@ func (s *nekiShardsService) Get(ctx context.Context, getReq *GetNekiShardRequest
 }
 
 func (s *nekiShardsService) Create(ctx context.Context, createReq *CreateNekiShardsRequest) (*CreateNekiShardsResponse, error) {
-	pathStr := path.Join(nekiShardConfigurationProfileShardsAPIPath(createReq.Organization, createReq.Database, createReq.Branch, createReq.ConfigurationProfile), "bulk")
+	pathStr := joinPath(nekiShardConfigurationProfileShardsAPIPath(createReq.Organization, createReq.Database, createReq.Branch, createReq.ConfigurationProfile), "bulk")
 	req, err := s.client.newRequest(http.MethodPost, pathStr, createReq)
 	if err != nil {
 		return nil, fmt.Errorf("error creating http request to create shards: %w", err)
@@ -202,13 +201,13 @@ func (s *nekiShardsService) Delete(ctx context.Context, deleteReq *DeleteNekiSha
 }
 
 func nekiShardsAPIPath(org, database, branch string) string {
-	return path.Join(databaseBranchAPIPath(org, database, branch), "shards")
+	return joinPath(databaseBranchAPIPath(org, database, branch), "shards")
 }
 
 func nekiShardAPIPath(org, database, branch, shard string) string {
-	return path.Join(nekiShardsAPIPath(org, database, branch), shard)
+	return joinPath(nekiShardsAPIPath(org, database, branch), shard)
 }
 
 func nekiShardConfigurationProfileShardsAPIPath(org, database, branch, configurationProfile string) string {
-	return path.Join(databaseBranchAPIPath(org, database, branch), "configuration-profiles", configurationProfile, "shards")
+	return joinPath(databaseBranchAPIPath(org, database, branch), "configuration-profiles", configurationProfile, "shards")
 }

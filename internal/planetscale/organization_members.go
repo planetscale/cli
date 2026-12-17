@@ -5,7 +5,6 @@ import (
 	"fmt"
 	"net/http"
 	"net/url"
-	"path"
 	"time"
 )
 
@@ -60,11 +59,11 @@ type RemoveOrganizationMemberRequest struct {
 }
 
 func organizationMembersAPIPath(org string) string {
-	return path.Join(organizationsAPIPath, org, "members")
+	return joinPath(organizationsAPIPath, org, "members")
 }
 
 func organizationMemberAPIPath(org, userID string) string {
-	return path.Join(organizationMembersAPIPath(org), userID)
+	return joinPath(organizationMembersAPIPath(org), userID)
 }
 
 func (o *organizationsService) ListMembers(ctx context.Context, listReq *ListOrganizationMembersRequest, opts ...ListOption) ([]*OrganizationMembership, error) {

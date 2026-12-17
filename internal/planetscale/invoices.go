@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/http"
-	"path"
 )
 
 type InvoiceAmount string
@@ -105,15 +104,15 @@ type invoicesService struct {
 var _ InvoicesService = &invoicesService{}
 
 func invoicesAPIPath(org string) string {
-	return path.Join("v1/organizations", org, "invoices")
+	return joinPath("v1/organizations", org, "invoices")
 }
 
 func invoiceAPIPath(org, invoice string) string {
-	return path.Join(invoicesAPIPath(org), invoice)
+	return joinPath(invoicesAPIPath(org), invoice)
 }
 
 func invoiceLineItemsAPIPath(org, invoice string) string {
-	return path.Join(invoiceAPIPath(org, invoice), "line-items")
+	return joinPath(invoiceAPIPath(org, invoice), "line-items")
 }
 
 func (s *invoicesService) List(ctx context.Context, listReq *ListInvoicesRequest, opts ...ListOption) (*InvoicePage, error) {

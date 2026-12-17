@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/http"
-	"path"
 	"time"
 )
 
@@ -139,7 +138,7 @@ func NewBranchInfrastructureService(client *Client) *branchInfrastructureService
 }
 
 func (s *branchInfrastructureService) Get(ctx context.Context, getReq *GetBranchInfrastructureRequest) (*BranchInfrastructure, error) {
-	p := path.Join(
+	p := joinPath(
 		databaseBranchAPIPath(getReq.Organization, getReq.Database, getReq.Branch),
 		"infrastructure",
 	)

@@ -5,7 +5,6 @@ import (
 	"fmt"
 	"net/http"
 	"net/url"
-	"path"
 	"time"
 )
 
@@ -771,7 +770,7 @@ type deployQueueResponse struct {
 }
 
 func (d *deployRequestsService) GetDeployQueue(ctx context.Context, getReq *GetDeployQueueRequest) ([]*Deployment, error) {
-	pathStr := path.Join(databasesAPIPath(getReq.Organization), getReq.Database, "deploy-queue")
+	pathStr := joinPath(databasesAPIPath(getReq.Organization), getReq.Database, "deploy-queue")
 	req, err := d.client.newRequest(http.MethodGet, pathStr, nil)
 	if err != nil {
 		return nil, fmt.Errorf("error creating http request: %w", err)
@@ -860,14 +859,14 @@ func (d *deployRequestsService) UpdateThrottler(ctx context.Context, updateReq *
 }
 
 func deployRequestsAPIPath(org, db string) string {
-	return path.Join(databasesAPIPath(org), db, "deploy-requests")
+	return joinPath(databasesAPIPath(org), db, "deploy-requests")
 }
 
 // deployRequestAPIPath gets the base path for accessing a single deploy request
 func deployRequestAPIPath(org string, db string, number uint64) string {
-	return path.Join(databasesAPIPath(org), db, "deploy-requests", fmt.Sprintf("%d", number))
+	return joinPath(databasesAPIPath(org), db, "deploy-requests", fmt.Sprintf("%d", number))
 }
 
 func deployRequestActionAPIPath(org string, db string, number uint64, actionPath string) string {
-	return path.Join(deployRequestAPIPath(org, db, number), actionPath)
+	return joinPath(deployRequestAPIPath(org, db, number), actionPath)
 }
