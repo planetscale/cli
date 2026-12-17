@@ -52,7 +52,7 @@ func TestExternalShardCmdMetadata(t *testing.T) {
 	c := qt.New(t)
 	cmd := ExternalShardCmd(&cmdutil.Helper{Config: &config.Config{}})
 	c.Assert(cmd.Name(), qt.Equals, "external-shard")
-	c.Assert(cmd.Aliases, qt.DeepEquals, []string{"ext-shard"})
+	c.Assert(cmd.Aliases, qt.IsNil)
 }
 
 func TestFormatConnectionKeepsPortWithoutDatabase(t *testing.T) {

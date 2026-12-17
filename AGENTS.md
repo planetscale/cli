@@ -922,7 +922,7 @@ pscale branch shard delete <database> <branch> <shard-id> --org <org> --force --
 
 ## Neki external shards
 
-Use `pscale branch external-shard` (alias `ext-shard`) to manage external shards attached to a Neki branch:
+Use `pscale branch external-shard` to manage external shards attached to a Neki branch:
 
 ```bash
 # List external shards (supports --page and --per-page)

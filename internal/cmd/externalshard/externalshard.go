@@ -14,10 +14,9 @@ const resolvePageSize = 100
 
 func ExternalShardCmd(ch *cmdutil.Helper) *cobra.Command {
 	cmd := &cobra.Command{
-		Use:     "external-shard <command>",
-		Aliases: []string{"ext-shard"},
-		Short:   "Manage external shards for a Neki database branch",
-		Long:    "Manage external shards for a Neki database branch.\n\nThis command is only supported for Neki databases.",
+		Use:   "external-shard <command>",
+		Short: "Manage external shards for a Neki database branch",
+		Long:  "Manage external shards for a Neki database branch.\n\nThis command is only supported for Neki databases.",
 	}
 
 	cmd.AddCommand(
