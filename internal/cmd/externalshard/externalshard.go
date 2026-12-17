@@ -17,6 +17,7 @@ func ExternalShardCmd(ch *cmdutil.Helper) *cobra.Command {
 	}
 
 	cmd.AddCommand(
+		ListCmd(ch),
 		ShowCmd(ch),
 	)
 
@@ -63,6 +64,14 @@ func toExternalShard(shard *ps.NekiExternalShard) *externalShardDisplay {
 		CreatedAt: shard.CreatedAt.UTC().Format("2006-01-02 15:04:05"),
 		orig:      shard,
 	}
+}
+
+func toExternalShards(shards []*ps.NekiExternalShard) []*externalShardDisplay {
+	out := make([]*externalShardDisplay, 0, len(shards))
+	for _, shard := range shards {
+		out = append(out, toExternalShard(shard))
+	}
+	return out
 }
 
 // formatConnection renders a connection as user@host:port/database.

@@ -88,3 +88,56 @@ func TestShowCmdNotFound(t *testing.T) {
 	cmd.SetArgs([]string{"app", "main", "missing"})
 	c.Assert(cmd.Execute(), qt.ErrorMatches, `(?s)external shard.*missing.*does not exist in branch.*main.*database.*app.*`)
 }
+
+func TestListCmd(t *testing.T) {
+	c := qt.New(t)
+	var out bytes.Buffer
+	svc := &mock.NekiExternalShardsService{
+		ListFn: func(_ context.Context, req *ps.ListNekiExternalShardsRequest) ([]*ps.NekiExternalShard, error) {
+			c.Assert(req, qt.DeepEquals, &ps.ListNekiExternalShardsRequest{
+				Organization: "acme",
+				Database:     "app",
+				Branch:       "main",
+				Page:         2,
+				PerPage:      10,
+			})
+			return []*ps.NekiExternalShard{testExternalShard()}, nil
+		},
+	}
+
+	cmd := ListCmd(testHelper(svc, &out))
+	cmd.SetArgs([]string{"app", "main", "--page", "2", "--per-page", "10"})
+	c.Assert(cmd.Execute(), qt.IsNil)
+	c.Assert(svc.ListFnInvoked, qt.IsTrue)
+	c.Assert(out.String(), qt.JSONEquals, []*ps.NekiExternalShard{testExternalShard()})
+}
+
+func TestListCmdDefaultPerPage(t *testing.T) {
+	c := qt.New(t)
+	var out bytes.Buffer
+	svc := &mock.NekiExternalShardsService{
+		ListFn: func(_ context.Context, req *ps.ListNekiExternalShardsRequest) ([]*ps.NekiExternalShard, error) {
+			c.Assert(req.PerPage, qt.Equals, 100)
+			return nil, nil
+		},
+	}
+
+	cmd := ListCmd(testHelper(svc, &out))
+	cmd.SetArgs([]string{"app", "main"})
+	c.Assert(cmd.Execute(), qt.IsNil)
+	c.Assert(out.String(), qt.JSONEquals, []*ps.NekiExternalShard{})
+}
+
+func TestListCmdBranchNotFound(t *testing.T) {
+	c := qt.New(t)
+	var out bytes.Buffer
+	svc := &mock.NekiExternalShardsService{
+		ListFn: func(context.Context, *ps.ListNekiExternalShardsRequest) ([]*ps.NekiExternalShard, error) {
+			return nil, &ps.Error{Code: ps.ErrNotFound}
+		},
+	}
+
+	cmd := ListCmd(testHelper(svc, &out))
+	cmd.SetArgs([]string{"app", "main"})
+	c.Assert(cmd.Execute(), qt.ErrorMatches, `(?s)database.*app.*or branch.*main.*does not exist, or the branch is not a Neki branch`)
+}

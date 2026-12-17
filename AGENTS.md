@@ -925,6 +925,9 @@ pscale branch shard delete <database> <branch> <shard-id> --org <org> --force --
 Use `pscale branch external-shard` to inspect external shards: Postgres databases outside the Neki cluster that are attached to a Neki branch through a sidecar.
 
 ```bash
+# List external shards (supports --page and --per-page)
+pscale branch external-shard list <database> <branch> --org <org> --format json
+
 pscale branch external-shard show <database> <branch> <external-shard-id> --org <org> --format json
 ```
 
