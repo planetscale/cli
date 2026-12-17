@@ -929,7 +929,19 @@ Use `pscale branch external-shard` to inspect external shards: Postgres database
 pscale branch external-shard list <database> <branch> --org <org> --format json
 
 pscale branch external-shard show <database> <branch> <external-shard-id> --org <org> --format json
+
+# Connect to a Postgres server (port defaults to 5432; add --replica-* for a replica)
+pscale branch external-shard create <database> <branch> <name> --org <org> --format json \
+  --primary-host <host> --primary-database <dbname> --primary-user <user> --primary-password <password>
+
+# Connect to a PlanetScale Postgres branch in the same organization (ID from `pscale branch list`)
+pscale branch external-shard create <database> <branch> <name> --org <org> --format json \
+  --postgres-branch <postgres-branch-id>
 ```
+
+- `create` needs either `--postgres-branch` or the `--primary-*` flags. With `--postgres-branch`, PlanetScale creates a role for the external shard on that branch and deletes it with the shard; `--postgres-database` (default `postgres`) picks the database on that branch.
+- `--replicas` is the number of sidecar replicas (default 0), `--cluster-size` the external sidecar size (default `PS-10E`), and `--read-only` makes the primary sidecar read-only.
+- Ask the user for connection passwords; do not invent credentials.
 
 ## Neki configuration profiles
 
