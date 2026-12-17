@@ -42,6 +42,7 @@ func TestBranchCmdGroupsCommandsByEngine(t *testing.T) {
 	c.Assert(got["changes"], qt.Equals, branchGroupNeki)
 	c.Assert(got["admin"], qt.Equals, branchGroupNeki)
 	c.Assert(got["config-profile"], qt.Equals, branchGroupNeki)
+	c.Assert(got["external-shard"], qt.Equals, branchGroupNeki)
 	c.Assert(got["router"], qt.Equals, branchGroupNeki)
 	c.Assert(got["shard"], qt.Equals, branchGroupNeki)
 	c.Assert(got["sidecar"], qt.Equals, branchGroupNeki)
