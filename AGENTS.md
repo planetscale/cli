@@ -23,7 +23,7 @@ PlanetScale is a serverless database platform for **MySQL** (via Vitess), **Post
 
 On Vitess/MySQL, schema changes ship via **deploy requests**: online, non-blocking migrations you review and then deploy.
 
-Many commands are engine-specific, and some operations use different commands per engine. Schema changes: Vitess/MySQL uses `deploy-request`; Postgres and Neki branches apply DDL directly. Access: Vitess/MySQL uses `password`; Postgres and Neki use `role`. Resize: Vitess/MySQL uses `keyspace resize`; Postgres uses `branch resize`; Neki uses `branch config-profile`, `router`, and `shard`. Vitess/MySQL-only: `deploy-request`, `keyspace` (including `keyspace create-external`), `branch vtctld move-tables`, `connect`, `password`. `pscale workflow` is deprecated; use `pscale branch vtctld move-tables` to move tables. Postgres-only: `traffic-control`, `pgbouncer`, branch `switchover`/`parameters`, `branch extensions enable`/`disable`, `branch maintenance window`/`event`, and `import d1`. Postgres and Neki: `role`, `branch maintenance run`. Neki-only: `branch shard`, `config-profile`, `router`, `sidecar`, `admin`, `data-topology`, `changes`. The rest (`database`, `branch`, `sql`, `shell`, `insights`, `metrics`, `backup`, `org`, `auth`, `api`) work on all three.
+Many commands are engine-specific, and some operations use different commands per engine. Schema changes: Vitess/MySQL uses `deploy-request`; Postgres and Neki branches apply DDL directly. Access: Vitess/MySQL uses `password`; Postgres and Neki use `role`. Resize: Vitess/MySQL uses `keyspace resize`; Postgres uses `branch resize`; Neki uses `branch config-profile`, `router`, and `shard`. Vitess/MySQL-only: `deploy-request`, `keyspace` (including `keyspace create-external`), `branch vtctld move-tables`, `connect`, `password`. `pscale workflow` is deprecated; use `pscale branch vtctld move-tables` to move tables. Postgres-only: `traffic-control`, `pgbouncer`, branch `switchover`/`parameters`, `branch extensions enable`/`disable`, `branch maintenance window`/`event`, and `import d1`. Postgres and Neki: `role`, `branch maintenance run`. Neki-only: `branch shard`, `external-shard`, `config-profile`, `router`, `sidecar`, `admin`, `data-topology`, `changes`. The rest (`database`, `branch`, `sql`, `shell`, `insights`, `metrics`, `backup`, `org`, `auth`, `api`) work on all three.
 
 When a database is "weird" (slow, erroring, locked, bloated):
 
@@ -919,6 +919,36 @@ pscale branch shard delete <database> <branch> <shard-id> --org <org> --force --
 - `assign` returns one result per shard with `status` set to `assigned`, `unchanged`, or `failed`. A response can contain both successful and failed assignments, so inspect every result.
 - Assigning a shard reconciles it toward the target configuration profile's infrastructure settings.
 - `delete` is destructive. Ask the user to approve the exact shard before adding `--force`.
+
+## Neki external shards
+
+Use `pscale branch external-shard` to attach Postgres databases outside the Neki cluster to a Neki branch. Each external shard connects through a sidecar. `<shard>` is an external shard ID or name.
+
+```bash
+pscale branch external-shard list <database> <branch> --org <org> --format json
+pscale branch external-shard show <database> <branch> <shard> --org <org> --format json
+
+# Connect to any Postgres server; read the password from stdin
+printf '%s' "$PASSWORD" | pscale branch external-shard create <database> <branch> <name> --org <org> --format json \
+  --primary-host <host> --primary-database <dbname> --primary-user <user> --primary-password @-
+
+# Connect to a PlanetScale Postgres branch in the same organization
+pscale branch external-shard create <database> <branch> <name> --org <org> --format json \
+  --postgres-branch <postgres-database>/<postgres-branch> --postgres-dbname <dbname>
+
+pscale branch external-shard update <database> <branch> <shard> --org <org> --format json --replicas 1 --cluster-size PS_20E_AWS_X86_NEKI
+pscale branch external-shard update <database> <branch> <shard> --org <org> --format json --remove-replica
+
+# Delete after explicit user approval
+pscale branch external-shard delete <database> <branch> <shard> --org <org> --format json --force
+```
+
+- `create` needs either `--postgres-branch` or the `--primary-*` flags (`host`, `database`, `user`, `password`; `port` defaults to 5432). `--replica-*` adds an optional replica connection. Connections always use SSL.
+- `--postgres-branch` is `<database>/<branch>` or a branch ID. PlanetScale creates a role for the external shard on that branch and deletes it with the shard. `--postgres-dbname` (default `postgres`) picks the database on that branch. A development Neki branch cannot connect to a production Postgres branch.
+- `--primary-password` and `--replica-password` accept `@-` to read from stdin; only one of them can.
+- `--replicas` is the number of sidecar replicas, `--cluster-size` the full external sidecar SKU name for the branch's cloud provider (for example `PS_20E_AWS_X86_NEKI`; short names like `PS-20E` are rejected; the default is `PS_10E` for that provider), and `--read-only` (create only) makes the primary sidecar read-only. Size and replica changes are applied asynchronously.
+- `update` sends only the flags you pass. Changing a connection's host, port, user, or database also requires its password.
+- `delete` is destructive. Ask the user to approve the exact external shard before adding `--force`. The external database is not changed.
 
 ## Neki configuration profiles
 
