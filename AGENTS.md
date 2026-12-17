@@ -942,12 +942,16 @@ pscale branch external-shard create <database> <branch> <name> --org <org> --for
 pscale branch external-shard update <database> <branch> <external-shard-id> --org <org> --format json --replicas 1 --cluster-size PS-20E
 pscale branch external-shard update <database> <branch> <external-shard-id> --org <org> --format json --primary-password <password>
 pscale branch external-shard update <database> <branch> <external-shard-id> --org <org> --format json --remove-replica
+
+# Delete after explicit user approval
+pscale branch external-shard delete <database> <branch> <external-shard-id> --org <org> --format json --force
 ```
 
 - `create` needs either `--postgres-branch` or the `--primary-*` flags. With `--postgres-branch`, PlanetScale creates a role for the external shard on that branch and deletes it with the shard; `--postgres-database` (default `postgres`) picks the database on that branch.
 - `--replicas` is the number of sidecar replicas (default 0), `--cluster-size` the external sidecar size (default `PS-10E`), and `--read-only` makes the primary sidecar read-only.
 - `update` sends only the flags you pass. Changing a connection's host, port, user, or database also requires its password. Size and replica changes are applied asynchronously.
 - Ask the user for connection passwords; do not invent credentials.
+- `delete` is destructive. Ask the user to approve the exact external shard before adding `--force`. The external Postgres database is not changed.
 
 ## Neki configuration profiles
 

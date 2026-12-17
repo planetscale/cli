@@ -18,6 +18,7 @@ func ExternalShardCmd(ch *cmdutil.Helper) *cobra.Command {
 
 	cmd.AddCommand(
 		CreateCmd(ch),
+		DeleteCmd(ch),
 		ListCmd(ch),
 		ShowCmd(ch),
 		UpdateCmd(ch),
