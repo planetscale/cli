@@ -61,6 +61,41 @@ func TestParseConnectionURI(t *testing.T) {
 				Options:  make(map[string]string),
 			},
 		},
+		{
+			name: "key-value format with quoted spaces and escapes",
+			uri:  `host='my host' port=5432 user='alice smith' password='p@ss word\'\\' dbname='my db'`,
+			want: &Config{
+				Host:     "my host",
+				Port:     5432,
+				User:     "alice smith",
+				Password: `p@ss word'\`,
+				Database: "my db",
+				SSLMode:  "verify-full",
+				Options:  make(map[string]string),
+			},
+		},
+		{
+			name: "key-value format with newline separators",
+			uri:  "host=localhost\nport=5432\r\ndbname=mydb\n",
+			want: &Config{
+				Host:     "localhost",
+				Port:     5432,
+				Database: "mydb",
+				SSLMode:  "verify-full",
+				Options:  make(map[string]string),
+			},
+		},
+		{
+			name: "key-value format with whitespace around equals",
+			uri:  "host = localhost\nport =\n5432\ndbname=mydb",
+			want: &Config{
+				Host:     "localhost",
+				Port:     5432,
+				Database: "mydb",
+				SSLMode:  "verify-full",
+				Options:  make(map[string]string),
+			},
+		},
 	}
 
 	for _, tt := range tests {
@@ -125,6 +160,19 @@ func TestBuildConnectionString(t *testing.T) {
 				Options:  make(map[string]string),
 			},
 			want: "host=localhost port=5432 user=user dbname=mydb sslmode=disable",
+		},
+		{
+			name: "config with spaces quotes and trailing backslash",
+			cfg: &Config{
+				Host:     "my host",
+				Port:     5432,
+				User:     "alice smith",
+				Password: `p@ss'word\`,
+				Database: "my db",
+				SSLMode:  "require",
+				Options:  make(map[string]string),
+			},
+			want: `host='my host' port=5432 user='alice smith' password='p@ss\'word\\' dbname='my db' sslmode=require`,
 		},
 	}
 
