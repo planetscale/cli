@@ -108,8 +108,11 @@ that branch for the external shard and deleted with it.`,
 	cmd.Flags().StringVar(&flags.postgresDatabase, "postgres-database", "", "Database name on the Postgres branch (default postgres)")
 	flags.primary.register(cmd, "primary", "primary Postgres server")
 	flags.replica.register(cmd, "replica", "replica Postgres server")
-	cmd.MarkFlagsMutuallyExclusive("postgres-branch", "primary-host")
-	cmd.MarkFlagsMutuallyExclusive("postgres-branch", "replica-host")
+	for _, prefix := range []string{"primary", "replica"} {
+		for _, field := range []string{"host", "port", "database", "user", "password"} {
+			cmd.MarkFlagsMutuallyExclusive("postgres-branch", prefix+"-"+field)
+		}
+	}
 	cmd.MarkFlagsOneRequired("postgres-branch", "primary-host")
 
 	return cmd

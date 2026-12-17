@@ -229,6 +229,8 @@ func TestCreateCmdConnectionFlags(t *testing.T) {
 		{"neither", nil, `(?s).*at least one of the flags in the group \[postgres-branch primary-host\] is required`},
 		{"branch and primary", []string{"--postgres-branch", "id", "--primary-host", "h"}, `(?s).*\[postgres-branch primary-host\] were all set`},
 		{"branch and replica", []string{"--postgres-branch", "id", "--replica-host", "h"}, `(?s).*\[postgres-branch replica-host\] were all set`},
+		{"branch and primary user", []string{"--postgres-branch", "id", "--primary-user", "u"}, `(?s).*\[postgres-branch primary-user\] were all set`},
+		{"branch and replica password", []string{"--postgres-branch", "id", "--replica-password", "p"}, `(?s).*\[postgres-branch replica-password\] were all set`},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
