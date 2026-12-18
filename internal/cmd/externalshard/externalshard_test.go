@@ -337,3 +337,54 @@ func TestUpdateCmdNotFound(t *testing.T) {
 	cmd.SetArgs([]string{"app", "main", "missing", "--replicas", "1"})
 	c.Assert(cmd.Execute(), qt.ErrorMatches, `(?s)external shard.*missing.*does not exist.*`)
 }
+
+func TestDeleteCmd(t *testing.T) {
+	c := qt.New(t)
+	var out bytes.Buffer
+	svc := &mock.NekiExternalShardsService{
+		DeleteFn: func(_ context.Context, req *ps.DeleteNekiExternalShardRequest) error {
+			c.Assert(req, qt.DeepEquals, &ps.DeleteNekiExternalShardRequest{
+				Organization:  "acme",
+				Database:      "app",
+				Branch:        "main",
+				ExternalShard: "ext-1",
+			})
+			return nil
+		},
+	}
+
+	cmd := DeleteCmd(testHelper(svc, &out))
+	cmd.SetArgs([]string{"app", "main", "ext-1", "--force"})
+	c.Assert(cmd.Execute(), qt.IsNil)
+	c.Assert(svc.DeleteFnInvoked, qt.IsTrue)
+	c.Assert(out.String(), qt.JSONEquals, map[string]string{
+		"result":            "external shard deleted",
+		"external_shard_id": "ext-1",
+		"branch":            "main",
+	})
+}
+
+func TestDeleteCmdRequiresForceInJSON(t *testing.T) {
+	c := qt.New(t)
+	var out bytes.Buffer
+	svc := &mock.NekiExternalShardsService{}
+
+	cmd := DeleteCmd(testHelper(svc, &out))
+	cmd.SetArgs([]string{"app", "main", "ext-1"})
+	c.Assert(cmd.Execute(), qt.ErrorMatches, `(?s).*--force.*`)
+	c.Assert(svc.DeleteFnInvoked, qt.IsFalse)
+}
+
+func TestDeleteCmdNotFound(t *testing.T) {
+	c := qt.New(t)
+	var out bytes.Buffer
+	svc := &mock.NekiExternalShardsService{
+		DeleteFn: func(context.Context, *ps.DeleteNekiExternalShardRequest) error {
+			return &ps.Error{Code: ps.ErrNotFound}
+		},
+	}
+
+	cmd := DeleteCmd(testHelper(svc, &out))
+	cmd.SetArgs([]string{"app", "main", "missing", "--force"})
+	c.Assert(cmd.Execute(), qt.ErrorMatches, `(?s)external shard.*missing.*does not exist.*`)
+}
