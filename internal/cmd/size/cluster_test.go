@@ -262,6 +262,47 @@ func TestSizeCluster_ListCmd_External(t *testing.T) {
 	})
 }
 
+func TestSizeCluster_ListCmd_ExternalNeki(t *testing.T) {
+	c := qt.New(t)
+
+	var buf bytes.Buffer
+	format := printer.JSON
+	p := printer.NewPrinter(&format)
+	p.SetResourceOutput(&buf)
+
+	orig := []*ps.ClusterSKU{
+		{Name: "PS_20E_AWS_X86_NEKI", DisplayName: "PS-20", Enabled: true, Rate: testutil.Pointer[int64](59)},
+	}
+	svc := &mock.OrganizationsService{
+		ListClusterSKUsFn: func(ctx context.Context, req *ps.ListOrganizationClusterSKUsRequest, opts ...ps.ListOption) ([]*ps.ClusterSKU, error) {
+			values := &ps.ListOptions{URLValues: &url.Values{}}
+			for _, opt := range opts {
+				c.Assert(opt(values), qt.IsNil)
+			}
+			c.Assert(values.URLValues.Get("external"), qt.Equals, "true")
+			c.Assert(values.URLValues.Get("engine"), qt.Equals, "neki")
+
+			return orig, nil
+		},
+	}
+
+	ch := &cmdutil.Helper{
+		Printer: p,
+		Config:  &config.Config{Organization: "planetscale"},
+		Client: func() (*ps.Client, error) {
+			return &ps.Client{Organizations: svc}, nil
+		},
+	}
+
+	cmd := ListCmd(ch)
+	cmd.SetArgs([]string{"--external", "--engine", "neki"})
+
+	c.Assert(cmd.Execute(), qt.IsNil)
+	c.Assert(buf.String(), qt.JSONEquals, []*ClusterSKUSingleEngine{
+		{Configuration: "external", Replicas: "1", orig: orig[0], rate: orig[0].Rate},
+	})
+}
+
 func TestSizeCluster_ListCmd_ExternalRejectsOtherEngines(t *testing.T) {
 	c := qt.New(t)
 	ch := &cmdutil.Helper{
@@ -273,7 +314,7 @@ func TestSizeCluster_ListCmd_ExternalRejectsOtherEngines(t *testing.T) {
 	cmd := ListCmd(ch)
 	cmd.SetArgs([]string{"--external", "--engine", "postgresql"})
 
-	c.Assert(cmd.Execute(), qt.ErrorMatches, "--external only supports the mysql engine")
+	c.Assert(cmd.Execute(), qt.ErrorMatches, "--external only supports the mysql and neki engines")
 }
 
 func TestShouldIncludeCluster(t *testing.T) {
