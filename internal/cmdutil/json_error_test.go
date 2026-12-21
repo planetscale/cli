@@ -4,6 +4,8 @@ import (
 	"bytes"
 	"encoding/json"
 	"errors"
+	"fmt"
+	"strings"
 	"testing"
 
 	"github.com/planetscale/cli/internal/planetscale"
@@ -37,6 +39,16 @@ func TestGlobalJSONErrorInvalidUsageSkipsAuth(t *testing.T) {
 	}
 }
 
+func TestGlobalJSONErrorExtraArgumentsAreInvalidUsage(t *testing.T) {
+	resp := GlobalJSONError(errors.New("accepts 3 arg(s), received 4"))
+	if resp.Status != "action_required" {
+		t.Fatalf("status = %q", resp.Status)
+	}
+	if resp.Code() != "INVALID_USAGE" {
+		t.Fatalf("code = %q", resp.Code())
+	}
+}
+
 func TestGlobalJSONErrorOrgFlagPlacement(t *testing.T) {
 	resp := GlobalJSONError(errors.New("unknown flag: --org"))
 	if resp.Code() != "INVALID_FLAG_PLACEMENT" {
@@ -63,6 +75,13 @@ func TestGlobalJSONErrorUnknownCommand(t *testing.T) {
 		if step == AgentAuthCheckCmd() {
 			t.Fatalf("unknown command should not suggest auth check, got %#v", resp.NextSteps)
 		}
+	}
+}
+
+func TestGlobalJSONErrorUnknownSubcommandNamesParent(t *testing.T) {
+	resp := GlobalJSONError(errors.New(`unknown command "describe" for "pscale role"`))
+	if len(resp.NextSteps) == 0 || resp.NextSteps[0] != "Run `pscale role --help` to list valid commands" {
+		t.Fatalf("next_steps = %#v", resp.NextSteps)
 	}
 }
 
@@ -146,6 +165,10 @@ func TestGlobalJSONErrorSchemaMutationBlocked(t *testing.T) {
 	resp := GlobalJSONError(&planetscale.Error{
 		APICode: "schema_mutation_blocked",
 	})
+
+	if resp.Status != "action_required" {
+		t.Fatalf("status = %q", resp.Status)
+	}
 	if resp.Code() != "schema_mutation_blocked" {
 		t.Fatalf("code = %q", resp.Code())
 	}
@@ -156,6 +179,114 @@ func TestGlobalJSONErrorSchemaMutationBlocked(t *testing.T) {
 		if step == AgentAuthCheckCmd() || step == AgentAuthLoginCmd() {
 			t.Fatalf("schema_mutation_blocked should not suggest auth, got %#v", resp.NextSteps)
 		}
+	}
+}
+
+func TestGlobalJSONErrorSchemaRefreshing(t *testing.T) {
+	resp := GlobalJSONError(errors.New("schema refreshing; please try again in a few moments"))
+
+	if resp.Status != "action_required" {
+		t.Fatalf("status = %q", resp.Status)
+	}
+	if resp.Code() != "schema_refreshing" {
+		t.Fatalf("code = %q", resp.Code())
+	}
+	if len(resp.NextSteps) != 1 || resp.NextSteps[0] != "Wait for the branch schema snapshot to become ready, then retry" {
+		t.Fatalf("next_steps = %#v", resp.NextSteps)
+	}
+}
+
+func TestGlobalJSONErrorSchemaRefreshingAPICode(t *testing.T) {
+	resp := GlobalJSONError(&planetscale.Error{
+		APICode: "schema_refreshing",
+	})
+
+	if resp.Status != "action_required" {
+		t.Fatalf("status = %q", resp.Status)
+	}
+	if resp.Code() != "schema_refreshing" {
+		t.Fatalf("code = %q", resp.Code())
+	}
+	if len(resp.NextSteps) != 1 || resp.NextSteps[0] != "Wait for the branch schema snapshot to become ready, then retry" {
+		t.Fatalf("next_steps = %#v", resp.NextSteps)
+	}
+}
+
+func TestGlobalJSONErrorSchemaSnapshotNotReady(t *testing.T) {
+	resp := GlobalJSONError(&planetscale.Error{
+		APICode: "schema_snapshot_not_ready",
+	})
+
+	if resp.Status != "action_required" {
+		t.Fatalf("status = %q", resp.Status)
+	}
+	if resp.Code() != "schema_snapshot_not_ready" {
+		t.Fatalf("code = %q", resp.Code())
+	}
+	if len(resp.NextSteps) != 1 || resp.NextSteps[0] != "Wait for the branch schema snapshot to become ready, then retry" {
+		t.Fatalf("next_steps = %#v", resp.NextSteps)
+	}
+}
+
+func TestGlobalJSONErrorResizeInProgress(t *testing.T) {
+	resp := GlobalJSONError(errors.New("Database branch has a cluster resize in progress"))
+
+	if resp.Status != "action_required" {
+		t.Fatalf("status = %q", resp.Status)
+	}
+	if len(resp.NextSteps) != 2 || !strings.Contains(resp.NextSteps[1], "pscale branch resize status") {
+		t.Fatalf("next_steps = %#v", resp.NextSteps)
+	}
+	for _, step := range resp.NextSteps {
+		if step == AgentAuthCheckCmd() || step == AgentAuthLoginCmd() {
+			t.Fatalf("resize in progress should not suggest auth, got %#v", resp.NextSteps)
+		}
+	}
+}
+
+func TestGlobalJSONErrorDeviceBoundTokenRequired(t *testing.T) {
+	apiMsg := "Organization acme requires a device-bound CLI token. Update pscale and run `pscale auth login`."
+	err := fmt.Errorf("%s%w", apiMsg, &planetscale.Error{
+		Code:    planetscale.ErrPermission,
+		APICode: "device_bound_token_required",
+	})
+	resp := GlobalJSONError(err)
+
+	if resp.Status != "action_required" {
+		t.Fatalf("status = %q, want action_required", resp.Status)
+	}
+	if resp.Code() != "device_bound_token_required" {
+		t.Fatalf("code = %q, want device_bound_token_required", resp.Code())
+	}
+	if resp.Error != apiMsg || resp.Issues[0].Message != apiMsg {
+		t.Fatalf("message = %q / %q, want %q", resp.Error, resp.Issues[0].Message, apiMsg)
+	}
+	if len(resp.NextSteps) != 1 || resp.NextSteps[0] != AgentAuthLoginCmd() {
+		t.Fatalf("next_steps = %#v, want [%q]", resp.NextSteps, AgentAuthLoginCmd())
+	}
+
+	other403 := GlobalJSONError(&planetscale.Error{
+		Code:    planetscale.ErrPermission,
+		APICode: "forbidden",
+	})
+	if other403.Status != "error" {
+		t.Fatalf("other 403 status = %q, want error", other403.Status)
+	}
+	if other403.Code() != "forbidden" {
+		t.Fatalf("other 403 code = %q, want forbidden", other403.Code())
+	}
+}
+
+func TestGlobalJSONErrorWrappedAPIErrorKeepsMessageClassification(t *testing.T) {
+	err := fmt.Errorf("fetching report section %q: %w", "cpu", &planetscale.Error{
+		Code:    planetscale.ErrNotFound,
+		APICode: "not_found",
+	})
+	err = fmt.Errorf("%w: branch does not exist", err)
+	resp := GlobalJSONError(err)
+
+	if resp.Code() != "NOT_FOUND" {
+		t.Fatalf("code = %q, want NOT_FOUND", resp.Code())
 	}
 }
 

@@ -24,6 +24,12 @@ type WebhooksService struct {
 
 	TestFn        func(context.Context, *ps.TestWebhookRequest) error
 	TestFnInvoked bool
+
+	ListEventTypesFn        func(context.Context, *ps.ListWebhookEventTypesRequest) ([]*ps.WebhookEventType, error)
+	ListEventTypesFnInvoked bool
+
+	ListOrganizationEventTypesFn        func(context.Context, *ps.ListOrganizationWebhookEventTypesRequest) ([]*ps.WebhookEventType, error)
+	ListOrganizationEventTypesFnInvoked bool
 }
 
 func (w *WebhooksService) List(ctx context.Context, req *ps.ListWebhooksRequest, opts ...ps.ListOption) ([]*ps.Webhook, error) {
@@ -54,4 +60,14 @@ func (w *WebhooksService) Delete(ctx context.Context, req *ps.DeleteWebhookReque
 func (w *WebhooksService) Test(ctx context.Context, req *ps.TestWebhookRequest) error {
 	w.TestFnInvoked = true
 	return w.TestFn(ctx, req)
+}
+
+func (w *WebhooksService) ListEventTypes(ctx context.Context, req *ps.ListWebhookEventTypesRequest) ([]*ps.WebhookEventType, error) {
+	w.ListEventTypesFnInvoked = true
+	return w.ListEventTypesFn(ctx, req)
+}
+
+func (w *WebhooksService) ListOrganizationEventTypes(ctx context.Context, req *ps.ListOrganizationWebhookEventTypesRequest) ([]*ps.WebhookEventType, error) {
+	w.ListOrganizationEventTypesFnInvoked = true
+	return w.ListOrganizationEventTypesFn(ctx, req)
 }

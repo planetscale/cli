@@ -65,8 +65,8 @@ type ShardRollout struct {
 	Name  string `header:"shard" json:"name"`
 	State string `header:"state" json:"state"`
 
-	LastRolloutStartedAt  *int64 `header:"started,timestamp(ms|utc|human)" json:"last_rollout_started_at"`
-	LastRolloutFinishedAt *int64 `header:"finished,timestamp(ms|utc|human)" json:"last_rollout_finished_at"`
+	LastRolloutStartedAt  *int64 `header:"started,timestamp(ms|utc|RFC3339)" json:"last_rollout_started_at"`
+	LastRolloutFinishedAt *int64 `header:"finished,timestamp(ms|utc|RFC3339)" json:"last_rollout_finished_at"`
 
 	orig *ps.ShardRollout
 }

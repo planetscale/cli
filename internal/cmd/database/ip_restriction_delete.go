@@ -14,9 +14,13 @@ func IPRestrictionDeleteCmd(ch *cmdutil.Helper) *cobra.Command {
 	var force bool
 
 	cmd := &cobra.Command{
-		Use:     "delete <database> <entry-id>",
-		Short:   "Delete an IP restriction entry",
-		Long:    "Delete an IP restriction entry from a PostgreSQL database. Deleting an entry removes the restriction from all database branches.",
+		Use:   "delete <database> <entry-id>",
+		Short: "Delete an IP restriction entry",
+		Long: `Delete an IP restriction allowlist rule from a PostgreSQL database.
+
+Rules apply to all branches of the database. Deleting a rule removes the access
+it granted; deleting the last remaining rule allows connections from all IPs on
+all branches.`,
 		Args:    cmdutil.RequiredArgs("database", "entry-id"),
 		Aliases: []string{"rm"},
 		ValidArgsFunction: func(cmd *cobra.Command, args []string, toComplete string) ([]string, cobra.ShellCompDirective) {

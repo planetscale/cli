@@ -7,10 +7,10 @@ import (
 
 func VtctldCmd(ch *cmdutil.Helper) *cobra.Command {
 	cmd := &cobra.Command{
-		Use:    "vtctld <command>",
-		Short:  "Run vtctld commands against a branch",
-		Long:   "Run vtctld commands against a branch. This command is only supported for Vitess databases.",
-		Hidden: true,
+		Use:     "vtctl <command>",
+		Aliases: []string{"vtctld"},
+		Short:   "Run vtctl commands against a branch",
+		Long:    "Run vtctl commands against a branch. This command is only supported for Vitess databases.",
 	}
 
 	cmd.AddCommand(MaterializeCmd(ch))

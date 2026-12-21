@@ -41,6 +41,8 @@ func (r JSONErrorResponse) Code() string {
 // reach a JSON payload.
 var ansiEscape = regexp.MustCompile(`\x1b\[[0-9;]*m`)
 
+var unknownCommandParent = regexp.MustCompile(`unknown command "[^"]*" for "([^"]+)"`)
+
 // GlobalJSONError classifies an error for the global JSON envelope.
 //
 // Classification is by message text because this is the top-level fallback:
@@ -62,6 +64,10 @@ func GlobalJSONError(err error) JSONErrorResponse {
 		}
 	}
 	if perr, ok := err.(*planetscale.Error); ok {
+		apiCode = perr.APICode
+	} else if perr, ok := errors.AsType[*planetscale.Error](err); ok && perr.APICode == "device_bound_token_required" {
+		// Wrapped API errors otherwise keep their message-based classification;
+		// this one is surfaced regardless because the fix is always to log in.
 		apiCode = perr.APICode
 	}
 
@@ -100,18 +106,23 @@ func GlobalJSONError(err error) JSONErrorResponse {
 	case strings.Contains(msg, "missing argument") ||
 		strings.Contains(msg, "missing arguments") ||
 		strings.Contains(msg, "missing required flags") ||
-		strings.Contains(msg, "required flag"):
+		strings.Contains(msg, "required flag") ||
+		(strings.Contains(msg, "accepts ") && strings.Contains(msg, " arg(s), received ")):
 		status = "action_required"
 		code = "INVALID_USAGE"
 		nextSteps = []string{
-			"Re-run with the missing arguments or flags named in the error message",
+			"Re-run with the arguments and flags described by the error message",
 			AgentGuideCmd(),
 		}
 
 	case strings.Contains(msg, "unknown command"):
 		code = "UNKNOWN_COMMAND"
+		parent := "pscale"
+		if m := unknownCommandParent.FindStringSubmatch(msg); m != nil {
+			parent = m[1]
+		}
 		nextSteps = []string{
-			"Run `pscale --help` to list valid commands",
+			fmt.Sprintf("Run `%s --help` to list valid commands", parent),
 			AgentGuideCmd(),
 		}
 
@@ -143,6 +154,15 @@ func GlobalJSONError(err error) JSONErrorResponse {
 			"Re-run the same command with --force after approval",
 		}
 
+	// A Postgres branch takes one change request at a time; the fix is to
+	// wait for the current one, not to re-authenticate.
+	case strings.Contains(lower, "resize in progress"):
+		status = "action_required"
+		nextSteps = []string{
+			"Wait for the current change to finish, then retry",
+			"pscale branch resize status <database> <branch> --org <org> --format json",
+		}
+
 	// Resource lookups that failed: discovery commands are the way forward.
 	case strings.Contains(msg, "does not exist"):
 		code = "NOT_FOUND"
@@ -167,6 +187,15 @@ func GlobalJSONError(err error) JSONErrorResponse {
 			AgentAuthCheckCmd(),
 		}
 
+	// refresh-schema timed out before the new snapshot was ready. The branch
+	// exists; retry the follow-up command once the snapshot finishes.
+	case strings.Contains(lower, "schema refreshing"):
+		status = "action_required"
+		code = "schema_refreshing"
+		nextSteps = []string{
+			"Wait for the branch schema snapshot to become ready, then retry",
+		}
+
 	// Unclassified: auth state is the one thing worth ruling out first.
 	default:
 		nextSteps = []string{
@@ -177,9 +206,21 @@ func GlobalJSONError(err error) JSONErrorResponse {
 
 	if apiCode != "" {
 		code = apiCode
-		if apiCode == "schema_mutation_blocked" {
+		switch apiCode {
+		case "schema_mutation_blocked":
+			status = "action_required"
 			nextSteps = []string{
 				"Wait for the active vtctld mutation or deploy to finish, then retry",
+			}
+		case "schema_refreshing", "schema_snapshot_not_ready":
+			status = "action_required"
+			nextSteps = []string{
+				"Wait for the branch schema snapshot to become ready, then retry",
+			}
+		case "device_bound_token_required":
+			status = "action_required"
+			nextSteps = []string{
+				AgentAuthLoginCmd(),
 			}
 		}
 	}

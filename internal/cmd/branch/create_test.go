@@ -376,6 +376,7 @@ func TestBranch_CreateCmdWithMajorVersion(t *testing.T) {
 			c.Assert(req.Region, qt.Equals, "us-east")
 			c.Assert(req.Organization, qt.Equals, org)
 			c.Assert(req.MajorVersion, qt.Equals, "17")
+			c.Assert(req.MinorVersion, qt.Equals, "")
 			c.Assert(req.ClusterName, qt.Equals, "PS_DEV")
 
 			return res, nil
@@ -410,6 +411,239 @@ func TestBranch_CreateCmdWithMajorVersion(t *testing.T) {
 	c.Assert(err, qt.IsNil)
 	c.Assert(svc.CreateFnInvoked, qt.IsTrue)
 	c.Assert(buf.String(), qt.JSONEquals, res)
+}
+
+func TestBranch_CreateCmdNekiOmitsDefaultClusterSize(t *testing.T) {
+	c := qt.New(t)
+
+	var buf bytes.Buffer
+	format := printer.JSON
+	p := printer.NewPrinter(&format)
+	p.SetResourceOutput(&buf)
+
+	org := "planetscale"
+	db := "planetscale"
+	branch := "development"
+
+	res := &ps.PostgresBranch{Name: branch}
+
+	svc := &mock.PostgresBranchesService{
+		CreateFn: func(ctx context.Context, req *ps.CreatePostgresBranchRequest) (*ps.PostgresBranch, error) {
+			c.Assert(req.Name, qt.Equals, branch)
+			c.Assert(req.Database, qt.Equals, db)
+			c.Assert(req.Organization, qt.Equals, org)
+			c.Assert(req.ParentBranch, qt.Equals, "main")
+			c.Assert(req.ClusterName, qt.Equals, "")
+			c.Assert(req.MajorVersion, qt.Equals, "18")
+			c.Assert(req.MinorVersion, qt.Equals, "3")
+
+			return res, nil
+		},
+	}
+
+	dbSvc := &mock.DatabaseService{
+		GetFn: func(ctx context.Context, req *ps.GetDatabaseRequest) (*ps.Database, error) {
+			c.Assert(req.Database, qt.Equals, db)
+			c.Assert(req.Organization, qt.Equals, org)
+			return &ps.Database{Kind: ps.DatabaseEngineNeki}, nil
+		},
+	}
+
+	ch := &cmdutil.Helper{
+		Printer: p,
+		Config: &config.Config{
+			Organization: org,
+		},
+		Client: func() (*ps.Client, error) {
+			return &ps.Client{
+				PostgresBranches: svc,
+				Databases:        dbSvc,
+			}, nil
+		},
+	}
+
+	cmd := CreateCmd(ch)
+	cmd.SetArgs([]string{db, branch, "--from", "main", "--major-version", "18", "--minor-version", "3"})
+	err := cmd.Execute()
+
+	c.Assert(err, qt.IsNil)
+	c.Assert(svc.CreateFnInvoked, qt.IsTrue)
+	c.Assert(buf.String(), qt.JSONEquals, res)
+}
+
+func TestBranch_CreateCmdRejectsUnsupportedMinorVersion(t *testing.T) {
+	tests := []struct {
+		name string
+		kind ps.DatabaseEngine
+		args []string
+		want string
+	}{
+		{"missing major", ps.DatabaseEngineNeki, nil, "--major-version is required with --minor-version"},
+		{"PostgreSQL", ps.DatabaseEnginePostgres, []string{"--major-version", "18"}, "--minor-version is only supported for Neki branches"},
+		{"Vitess", ps.DatabaseEngineMySQL, []string{"--major-version", "18"}, "--minor-version is only supported for Neki branches"},
+		{"backup restore", ps.DatabaseEngineNeki, []string{"--major-version", "18", "--restore", "backup"}, `.*\[minor-version restore\].*`},
+		{"point-in-time restore", ps.DatabaseEngineNeki, []string{"--major-version", "18", "--restore-point", "2026-12-14T16:00:00Z"}, `.*\[minor-version restore-point\].*`},
+		{"seed data", ps.DatabaseEngineNeki, []string{"--major-version", "18", "--seed-data"}, `.*\[minor-version seed-data\].*`},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			c := qt.New(t)
+			format := printer.JSON
+			p := printer.NewPrinter(&format)
+			p.SetResourceOutput(&bytes.Buffer{})
+			cmd := CreateCmd(&cmdutil.Helper{
+				Config:  &config.Config{Organization: "planetscale"},
+				Printer: p,
+				Client: func() (*ps.Client, error) {
+					return &ps.Client{Databases: &mock.DatabaseService{
+						GetFn: func(context.Context, *ps.GetDatabaseRequest) (*ps.Database, error) {
+							return &ps.Database{Kind: tt.kind}, nil
+						},
+					}}, nil
+				},
+			})
+			cmd.SetArgs(append([]string{"db", "dev", "--minor-version", "3"}, tt.args...))
+			c.Assert(cmd.Execute(), qt.ErrorMatches, tt.want)
+		})
+	}
+}
+
+func TestBranch_CreateCmdNekiRespectsClusterSize(t *testing.T) {
+	c := qt.New(t)
+
+	var buf bytes.Buffer
+	format := printer.JSON
+	p := printer.NewPrinter(&format)
+	p.SetResourceOutput(&buf)
+
+	org := "planetscale"
+	db := "planetscale"
+	branch := "development"
+
+	res := &ps.PostgresBranch{Name: branch}
+
+	svc := &mock.PostgresBranchesService{
+		CreateFn: func(ctx context.Context, req *ps.CreatePostgresBranchRequest) (*ps.PostgresBranch, error) {
+			c.Assert(req.ClusterName, qt.Equals, "PS_10_AWS_ARM_NEKI")
+
+			return res, nil
+		},
+	}
+
+	dbSvc := &mock.DatabaseService{
+		GetFn: func(ctx context.Context, req *ps.GetDatabaseRequest) (*ps.Database, error) {
+			return &ps.Database{Kind: ps.DatabaseEngineNeki}, nil
+		},
+	}
+
+	ch := &cmdutil.Helper{
+		Printer: p,
+		Config: &config.Config{
+			Organization: org,
+		},
+		Client: func() (*ps.Client, error) {
+			return &ps.Client{
+				PostgresBranches: svc,
+				Databases:        dbSvc,
+			}, nil
+		},
+	}
+
+	cmd := CreateCmd(ch)
+	cmd.SetArgs([]string{db, branch, "--from", "main", "--cluster-size", "PS_10_AWS_ARM_NEKI"})
+	err := cmd.Execute()
+
+	c.Assert(err, qt.IsNil)
+	c.Assert(svc.CreateFnInvoked, qt.IsTrue)
+	c.Assert(buf.String(), qt.JSONEquals, res)
+}
+
+func TestBranch_CreateCmdNekiNormalizesClusterSize(t *testing.T) {
+	c := qt.New(t)
+
+	svc := &mock.PostgresBranchesService{
+		CreateFn: func(ctx context.Context, req *ps.CreatePostgresBranchRequest) (*ps.PostgresBranch, error) {
+			c.Assert(req.ClusterName, qt.Equals, "PS_10_AWS_ARM_NEKI")
+			return &ps.PostgresBranch{Name: "development"}, nil
+		},
+	}
+	dbSvc := &mock.DatabaseService{
+		GetFn: func(ctx context.Context, req *ps.GetDatabaseRequest) (*ps.Database, error) {
+			return &ps.Database{Kind: ps.DatabaseEngineNeki}, nil
+		},
+	}
+	format := printer.JSON
+	ch := &cmdutil.Helper{
+		Printer: printer.NewPrinter(&format),
+		Config:  &config.Config{Organization: "planetscale"},
+		Client: func() (*ps.Client, error) {
+			return &ps.Client{PostgresBranches: svc, Databases: dbSvc}, nil
+		},
+	}
+
+	cmd := CreateCmd(ch)
+	cmd.SetArgs([]string{"planetscale", "development", "--from", "main", "--cluster-size", "PS-10-AWS-ARM-NEKI"})
+	c.Assert(cmd.Execute(), qt.IsNil)
+	c.Assert(svc.CreateFnInvoked, qt.IsTrue)
+}
+
+func TestBranch_CreateCmdNekiWithWaitPrintsReadyBranch(t *testing.T) {
+	t.Parallel()
+	c := qt.New(t)
+
+	var buf bytes.Buffer
+	format := printer.JSON
+	p := printer.NewPrinter(&format)
+	p.SetResourceOutput(&buf)
+
+	org := "planetscale"
+	db := "planetscale"
+	branch := "development"
+
+	pending := &ps.PostgresBranch{Name: branch, Kind: "neki", Ready: false}
+	ready := &ps.PostgresBranch{Name: branch, Kind: "neki", Ready: true}
+
+	branchSvc := &mock.PostgresBranchesService{
+		CreateFn: func(_ context.Context, req *ps.CreatePostgresBranchRequest) (*ps.PostgresBranch, error) {
+			c.Assert(req.Organization, qt.Equals, org)
+			c.Assert(req.Database, qt.Equals, db)
+			c.Assert(req.Name, qt.Equals, branch)
+			return pending, nil
+		},
+		GetFn: func(_ context.Context, req *ps.GetPostgresBranchRequest) (*ps.PostgresBranch, error) {
+			c.Assert(req, qt.DeepEquals, &ps.GetPostgresBranchRequest{
+				Organization: org,
+				Database:     db,
+				Branch:       branch,
+			})
+			return ready, nil
+		},
+	}
+
+	dbSvc := &mock.DatabaseService{
+		GetFn: func(_ context.Context, _ *ps.GetDatabaseRequest) (*ps.Database, error) {
+			return &ps.Database{Kind: ps.DatabaseEngineNeki}, nil
+		},
+	}
+
+	ch := &cmdutil.Helper{
+		Printer: p,
+		Config:  &config.Config{Organization: org},
+		Client: func() (*ps.Client, error) {
+			return &ps.Client{
+				Databases:        dbSvc,
+				PostgresBranches: branchSvc,
+			}, nil
+		},
+	}
+	debug := false
+	ch.SetDebug(&debug)
+
+	cmd := CreateCmd(ch)
+	cmd.SetArgs([]string{db, branch, "--wait"})
+	c.Assert(cmd.Execute(), qt.IsNil)
+	c.Assert(branchSvc.GetFnInvoked, qt.IsTrue)
+	c.Assert(buf.String(), qt.JSONEquals, ready)
 }
 
 func TestBranch_CreateCmdWithStorageMySQLError(t *testing.T) {
@@ -517,6 +751,81 @@ func TestBranch_CreateCmdWithStorage(t *testing.T) {
 	c.Assert(err, qt.IsNil)
 	c.Assert(svc.CreateFnInvoked, qt.IsTrue)
 	c.Assert(buf.String(), qt.JSONEquals, res)
+}
+
+func TestBranch_CreateCmdWithRestoreStoragePerformance(t *testing.T) {
+	c := qt.New(t)
+
+	var buf bytes.Buffer
+	format := printer.JSON
+	p := printer.NewPrinter(&format)
+	p.SetResourceOutput(&buf)
+
+	org := "planetscale"
+	db := "planetscale"
+	branch := "development"
+
+	res := &ps.PostgresBranch{Name: branch}
+
+	svc := &mock.PostgresBranchesService{
+		CreateFn: func(ctx context.Context, req *ps.CreatePostgresBranchRequest) (*ps.PostgresBranch, error) {
+			c.Assert(req.BackupID, qt.Equals, "backup-id")
+			c.Assert(req.Storage, qt.IsNotNil)
+			c.Assert(req.Storage.MinimumStorageBytes, qt.IsNil)
+			c.Assert(req.Storage.MaximumStorageBytes, qt.IsNil)
+			c.Assert(req.Storage.StorageIOPS, qt.IsNotNil)
+			c.Assert(*req.Storage.StorageIOPS, qt.Equals, int64(3000))
+			c.Assert(req.Storage.StorageThroughputMiBs, qt.IsNotNil)
+			c.Assert(*req.Storage.StorageThroughputMiBs, qt.Equals, int64(125))
+
+			return res, nil
+		},
+	}
+
+	dbSvc := &mock.DatabaseService{
+		GetFn: func(ctx context.Context, req *ps.GetDatabaseRequest) (*ps.Database, error) {
+			return &ps.Database{Kind: ps.DatabaseEnginePostgres}, nil
+		},
+	}
+
+	ch := &cmdutil.Helper{
+		Printer: p,
+		Config:  &config.Config{Organization: org},
+		Client: func() (*ps.Client, error) {
+			return &ps.Client{
+				PostgresBranches: svc,
+				Databases:        dbSvc,
+			}, nil
+		},
+	}
+
+	cmd := CreateCmd(ch)
+	cmd.SetArgs([]string{db, branch, "--restore", "backup-id", "--storage-iops", "3000", "--storage-throughput", "125"})
+	err := cmd.Execute()
+
+	c.Assert(err, qt.IsNil)
+	c.Assert(svc.CreateFnInvoked, qt.IsTrue)
+	c.Assert(buf.String(), qt.JSONEquals, res)
+}
+
+func TestBranch_CreateCmdRejectsStoragePerformanceWithoutRestore(t *testing.T) {
+	tests := []struct {
+		name string
+		args []string
+	}{
+		{name: "iops", args: []string{"planetscale", "development", "--storage-iops", "3000"}},
+		{name: "throughput", args: []string{"planetscale", "development", "--storage-throughput", "125"}},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			c := qt.New(t)
+			cmd := CreateCmd(&cmdutil.Helper{})
+			cmd.SetArgs(tt.args)
+
+			c.Assert(cmd.Execute(), qt.ErrorMatches, ".*--storage-iops and --storage-throughput can only be used with a PostgreSQL backup restore or point-in-time recovery.*")
+		})
+	}
 }
 
 func TestBranch_CreateCmd_ServiceTokenAuthError(t *testing.T) {
@@ -1006,15 +1315,19 @@ func TestBranch_CreateCmdWithRestorePointMySQLError(t *testing.T) {
 	c.Assert(svc.CreateFnInvoked, qt.IsFalse)
 }
 
-func TestBranch_CreateCmdWithPostgresRestoreReplicas(t *testing.T) {
+func TestBranch_CreateCmdWithPostgresReplicas(t *testing.T) {
 	zero := 0
+	two := 2
 	tests := []struct {
 		name         string
 		args         []string
 		wantReplicas *int
+		wantBackupID string
 	}{
-		{name: "omitted", args: []string{"planetscale", "restored", "--restore", "backup-id"}},
-		{name: "explicit zero", args: []string{"planetscale", "restored", "--restore", "backup-id", "--replicas", "0"}, wantReplicas: &zero},
+		{name: "restore omitted", args: []string{"planetscale", "restored", "--restore", "backup-id"}, wantBackupID: "backup-id"},
+		{name: "restore explicit zero", args: []string{"planetscale", "restored", "--restore", "backup-id", "--replicas", "0"}, wantReplicas: &zero, wantBackupID: "backup-id"},
+		{name: "ordinary branch", args: []string{"planetscale", "development", "--replicas", "2"}, wantReplicas: &two},
+		{name: "ordinary explicit zero", args: []string{"planetscale", "development", "--replicas", "0"}, wantReplicas: &zero},
 	}
 
 	for _, tt := range tests {
@@ -1026,10 +1339,10 @@ func TestBranch_CreateCmdWithPostgresRestoreReplicas(t *testing.T) {
 			p := printer.NewPrinter(&format)
 			p.SetResourceOutput(&buf)
 
-			res := &ps.PostgresBranch{Name: "restored"}
+			res := &ps.PostgresBranch{Name: tt.args[1]}
 			svc := &mock.PostgresBranchesService{
 				CreateFn: func(ctx context.Context, req *ps.CreatePostgresBranchRequest) (*ps.PostgresBranch, error) {
-					c.Assert(req.BackupID, qt.Equals, "backup-id")
+					c.Assert(req.BackupID, qt.Equals, tt.wantBackupID)
 					if tt.wantReplicas == nil {
 						c.Assert(req.Replicas, qt.IsNil)
 					} else {
@@ -1058,26 +1371,6 @@ func TestBranch_CreateCmdWithPostgresRestoreReplicas(t *testing.T) {
 			c.Assert(cmd.Execute(), qt.IsNil)
 			c.Assert(svc.CreateFnInvoked, qt.IsTrue)
 			c.Assert(buf.String(), qt.JSONEquals, res)
-		})
-	}
-}
-
-func TestBranch_CreateCmdRejectsReplicasWithoutRestore(t *testing.T) {
-	tests := []struct {
-		name string
-		args []string
-	}{
-		{name: "ordinary branch", args: []string{"planetscale", "development", "--replicas", "2"}},
-		{name: "data branching", args: []string{"planetscale", "development", "--seed-data", "--replicas", "2"}},
-	}
-
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			c := qt.New(t)
-			cmd := CreateCmd(&cmdutil.Helper{})
-			cmd.SetArgs(tt.args)
-
-			c.Assert(cmd.Execute(), qt.ErrorMatches, ".*--replicas can only be used with a PostgreSQL backup restore or point-in-time recovery.*")
 		})
 	}
 }
@@ -1141,4 +1434,173 @@ func TestBranch_CreateCmdPropagatesReplicaValidationError(t *testing.T) {
 	cmd.SetArgs([]string{"planetscale", "restored", "--restore", "backup-id", "--replicas", "1"})
 
 	c.Assert(cmd.Execute(), qt.Equals, validationErr)
+}
+
+func TestBranch_CreateCmdNekiRestoreWithSizes(t *testing.T) {
+	c := qt.New(t)
+
+	var buf bytes.Buffer
+	format := printer.JSON
+	p := printer.NewPrinter(&format)
+	p.SetResourceOutput(&buf)
+
+	org := "planetscale"
+	db := "planetscale"
+	branch := "restored"
+	replicas := 2
+	replicasPerCell := 1
+	res := &ps.PostgresBranch{Name: branch}
+
+	svc := &mock.PostgresBranchesService{
+		CreateFn: func(ctx context.Context, req *ps.CreatePostgresBranchRequest) (*ps.PostgresBranch, error) {
+			c.Assert(req.BackupID, qt.Equals, "somebackupid")
+			c.Assert(req.ClusterName, qt.Equals, "")
+			c.Assert(req.ConfigurationProfileSizes, qt.DeepEquals, []ps.ConfigurationProfileSize{
+				{Name: "default", ClusterSize: "PS_40", Replicas: &replicas},
+			})
+			c.Assert(req.RouterSizes, qt.DeepEquals, []ps.RouterSize{
+				{Name: "default", RouterSize: "NKR_20", ReplicasPerCell: &replicasPerCell},
+			})
+			return res, nil
+		},
+	}
+	dbSvc := &mock.DatabaseService{
+		GetFn: func(ctx context.Context, req *ps.GetDatabaseRequest) (*ps.Database, error) {
+			return &ps.Database{Kind: ps.DatabaseEngineNeki}, nil
+		},
+	}
+	ch := &cmdutil.Helper{
+		Printer: p,
+		Config:  &config.Config{Organization: org},
+		Client: func() (*ps.Client, error) {
+			return &ps.Client{PostgresBranches: svc, Databases: dbSvc}, nil
+		},
+	}
+
+	cmd := CreateCmd(ch)
+	cmd.SetArgs([]string{
+		db, branch, "--restore", "somebackupid",
+		"--config-profile", "name=default,cluster-size=PS-40,replicas=2",
+		"--router", "name=default,size=NKR-20,replicas-per-cell=1",
+	})
+	c.Assert(cmd.Execute(), qt.IsNil)
+	c.Assert(svc.CreateFnInvoked, qt.IsTrue)
+	c.Assert(buf.String(), qt.JSONEquals, res)
+}
+
+func TestBranch_CreateCmdNekiRestorePointWithSizes(t *testing.T) {
+	c := qt.New(t)
+
+	var buf bytes.Buffer
+	format := printer.JSON
+	p := printer.NewPrinter(&format)
+	p.SetResourceOutput(&buf)
+
+	org := "planetscale"
+	db := "planetscale"
+	branch := "restored"
+	parentBranch := "main"
+	restorePoint := "2023-01-01T00:00:00Z"
+	backupID := "backup-id"
+	replicas := 2
+	replicasPerCell := 1
+	res := &ps.PostgresBranch{Name: branch}
+
+	backupSvc := &mock.BackupsService{
+		ListFn: func(ctx context.Context, req *ps.ListBackupsRequest) ([]*ps.Backup, error) {
+			c.Assert(req.Organization, qt.Equals, org)
+			c.Assert(req.Database, qt.Equals, db)
+			c.Assert(req.Branch, qt.Equals, parentBranch)
+			return []*ps.Backup{{
+				PublicID:    backupID,
+				State:       "success",
+				CompletedAt: time.Date(2022, time.December, 31, 23, 0, 0, 0, time.UTC),
+			}}, nil
+		},
+	}
+	svc := &mock.PostgresBranchesService{
+		CreateFn: func(ctx context.Context, req *ps.CreatePostgresBranchRequest) (*ps.PostgresBranch, error) {
+			c.Assert(req.BackupID, qt.Equals, backupID)
+			c.Assert(req.RestorePoint, qt.Equals, restorePoint)
+			c.Assert(req.ClusterName, qt.Equals, "")
+			c.Assert(req.ConfigurationProfileSizes, qt.DeepEquals, []ps.ConfigurationProfileSize{
+				{Name: "default", ClusterSize: "PS_40", Replicas: &replicas},
+			})
+			c.Assert(req.RouterSizes, qt.DeepEquals, []ps.RouterSize{
+				{Name: "default", RouterSize: "NKR_20", ReplicasPerCell: &replicasPerCell},
+			})
+			return res, nil
+		},
+	}
+	dbSvc := &mock.DatabaseService{
+		GetFn: func(ctx context.Context, req *ps.GetDatabaseRequest) (*ps.Database, error) {
+			return &ps.Database{Kind: ps.DatabaseEngineNeki}, nil
+		},
+	}
+	ch := &cmdutil.Helper{
+		Printer: p,
+		Config:  &config.Config{Organization: org},
+		Client: func() (*ps.Client, error) {
+			return &ps.Client{PostgresBranches: svc, Databases: dbSvc, Backups: backupSvc}, nil
+		},
+	}
+
+	cmd := CreateCmd(ch)
+	cmd.SetArgs([]string{
+		db, branch, "--from", parentBranch, "--restore-point", restorePoint,
+		"--config-profile", "name=default,cluster-size=PS-40,replicas=2",
+		"--router", "name=default,size=NKR-20,replicas-per-cell=1",
+	})
+	c.Assert(cmd.Execute(), qt.IsNil)
+	c.Assert(backupSvc.ListFnInvoked, qt.IsTrue)
+	c.Assert(svc.CreateFnInvoked, qt.IsTrue)
+	c.Assert(buf.String(), qt.JSONEquals, res)
+}
+
+func TestBranch_CreateCmdNekiSizingRequiresRestore(t *testing.T) {
+	c := qt.New(t)
+
+	svc := &mock.PostgresBranchesService{}
+	dbSvc := &mock.DatabaseService{
+		GetFn: func(ctx context.Context, req *ps.GetDatabaseRequest) (*ps.Database, error) {
+			return &ps.Database{Kind: ps.DatabaseEngineNeki}, nil
+		},
+	}
+	format := printer.JSON
+	ch := &cmdutil.Helper{
+		Printer: printer.NewPrinter(&format),
+		Config:  &config.Config{Organization: "planetscale"},
+		Client: func() (*ps.Client, error) {
+			return &ps.Client{PostgresBranches: svc, Databases: dbSvc}, nil
+		},
+	}
+
+	cmd := CreateCmd(ch)
+	cmd.SetArgs([]string{"planetscale", "development", "--from", "main", "--config-profile", "name=default,replicas=2"})
+	c.Assert(cmd.Execute(), qt.ErrorMatches, `.*can only be used when restoring a backup`)
+	c.Assert(svc.CreateFnInvoked, qt.IsFalse)
+}
+
+func TestBranch_CreateCmdMySQLRestoreRejectsNekiSizing(t *testing.T) {
+	c := qt.New(t)
+
+	svc := &mock.DatabaseBranchesService{}
+	dbSvc := &mock.DatabaseService{
+		GetFn: func(ctx context.Context, req *ps.GetDatabaseRequest) (*ps.Database, error) {
+			return &ps.Database{Kind: "mysql"}, nil
+		},
+	}
+	format := printer.JSON
+	ch := &cmdutil.Helper{
+		Printer: printer.NewPrinter(&format),
+		Config:  &config.Config{Organization: "planetscale"},
+		Client: func() (*ps.Client, error) {
+			return &ps.Client{DatabaseBranches: svc, Databases: dbSvc}, nil
+		},
+	}
+
+	cmd := CreateCmd(ch)
+	cmd.SetArgs([]string{"planetscale", "development", "--restore", "somebackupid", "--router", "name=default,size=NKR_20"})
+	c.Assert(cmd.Execute(), qt.ErrorMatches, `.*only supported for Neki backup restores`)
+	c.Assert(svc.CreateFnInvoked, qt.IsFalse)
 }

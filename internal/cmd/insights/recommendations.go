@@ -77,7 +77,17 @@ full DDL. Use "pscale insights recommendations dismiss" to dismiss one.`,
 					Title:    truncate(r.Title, 80),
 				})
 			}
-			return ch.Printer.PrintResource(rows)
+			if err := ch.Printer.PrintResource(rows); err != nil {
+				return err
+			}
+
+			for _, r := range recommendations {
+				if r.State == "open" {
+					printAgentTip(ctx, ch, client, database, "", fmt.Sprintf("--schema-recommendation %d", r.Number))
+					break
+				}
+			}
+			return nil
 		},
 	}
 

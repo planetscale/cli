@@ -21,10 +21,13 @@ func IPRestrictionUpdateCmd(ch *cmdutil.Helper) *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "update <database> <entry-id>",
 		Short: "Update an IP restriction entry",
-		Long: `Update an IP restriction entry for a PostgreSQL database.
+		Long: `Update an IP restriction allowlist rule for a PostgreSQL database.
 
-Only provided flags are changed. Pass an empty --description to clear it.
-Pass an empty --schema or --role to allow access for all schemas or roles.`,
+Only provided flags are changed. Rules are an allowlist and apply to all
+branches of the database (including branches created later). --schema matches
+the PostgreSQL logical database name in the connection startup packet (not a
+schema within a database). Pass an empty --schema or --role to match all
+databases or roles. Pass an empty --description to clear it.`,
 		Args: cmdutil.RequiredArgs("database", "entry-id"),
 		ValidArgsFunction: func(cmd *cobra.Command, args []string, toComplete string) ([]string, cobra.ShellCompDirective) {
 			return cmdutil.DatabaseCompletionFunc(ch, cmd, args, toComplete)
@@ -90,8 +93,8 @@ Pass an empty --schema or --role to allow access for all schemas or roles.`,
 	}
 
 	cmd.Flags().StringSliceVar(&flags.cidrs, "cidrs", nil, "IPv4 CIDR ranges to allow (replaces the existing list)")
-	cmd.Flags().StringVar(&flags.schema, "schema", "", "Postgres schema to restrict (empty for all schemas)")
-	cmd.Flags().StringVar(&flags.role, "role", "", "Postgres role to restrict (empty for all roles)")
+	cmd.Flags().StringVar(&flags.schema, "schema", "", "PostgreSQL logical database name to allow (matches the connection database, not a schema; empty for all databases)")
+	cmd.Flags().StringVar(&flags.role, "role", "", "PostgreSQL role to allow (empty for all roles)")
 	cmd.Flags().StringVar(&flags.description, "description", "", "Description for the IP restriction entry (empty to clear)")
 
 	return cmd

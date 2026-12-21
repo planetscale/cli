@@ -16,7 +16,7 @@ const (
 	SkillsRepoURL       = "https://github.com/planetscale/skills"
 	SkillsSetupCmd      = "git clone https://github.com/planetscale/skills.git && cd skills && script/setup"
 	SkillsNPXInstall    = "npx skills add planetscale/skills -g -y"
-	SkillsCLIAutomation = "14-pscale-cli-automation"
+	SkillsCLIAutomation = "planetscale-pscale-cli-automation"
 )
 
 type response struct {
@@ -41,7 +41,7 @@ type response struct {
 func SkillDoc() string {
 	return "---\n" +
 		"name: pscale-cli\n" +
-		"description: \"Automate PlanetScale with the pscale CLI. Use when the user asks to run pscale commands or manage PlanetScale databases, branches, deploy requests, or SQL from scripts or agents. Always pass --format json.\"\n" +
+		"description: \"Automate PlanetScale with the pscale CLI. Use when the user asks to run pscale commands or manage PlanetScale databases, branches, keyspaces, MoveTables, deploy requests, or SQL from scripts or agents. Always pass --format json.\"\n" +
 		"---\n\n" +
 		clicontent.AgentGuide
 }

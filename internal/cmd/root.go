@@ -43,19 +43,20 @@ import (
 	"github.com/planetscale/cli/internal/cmd/branch"
 	"github.com/planetscale/cli/internal/cmd/connect"
 	"github.com/planetscale/cli/internal/cmd/database"
-	"github.com/planetscale/cli/internal/cmd/dataimports"
+	"github.com/planetscale/cli/internal/cmd/dedicatedreadreplica"
 	"github.com/planetscale/cli/internal/cmd/deployrequest"
 	"github.com/planetscale/cli/internal/cmd/importcmd"
 	"github.com/planetscale/cli/internal/cmd/insights"
 	"github.com/planetscale/cli/internal/cmd/inspect"
 	"github.com/planetscale/cli/internal/cmd/keyspace"
+	"github.com/planetscale/cli/internal/cmd/logs"
 	"github.com/planetscale/cli/internal/cmd/maintenance"
 	"github.com/planetscale/cli/internal/cmd/metrics"
+	"github.com/planetscale/cli/internal/cmd/oidctrust"
 	"github.com/planetscale/cli/internal/cmd/org"
 	"github.com/planetscale/cli/internal/cmd/password"
 	"github.com/planetscale/cli/internal/cmd/pgbouncer"
 	"github.com/planetscale/cli/internal/cmd/ping"
-	"github.com/planetscale/cli/internal/cmd/readonlyreplica"
 	"github.com/planetscale/cli/internal/cmd/region"
 	"github.com/planetscale/cli/internal/cmd/shell"
 	"github.com/planetscale/cli/internal/cmd/signup"
@@ -106,12 +107,6 @@ Agents and automation should start with:
 func Execute(ctx context.Context, sigc chan os.Signal, signals []os.Signal, ver, commit, buildDate string) int {
 	var format printer.Format
 	var debug bool
-
-	if _, ok := os.LookupEnv("PSCALE_DISABLE_DEV_WARNING"); !ok {
-		if commit == "" || ver == "" || buildDate == "" {
-			fmt.Fprintf(os.Stderr, "!! WARNING: You are using a self-compiled binary which is not officially supported.\n!! To dismiss this warning, set PSCALE_DISABLE_DEV_WARNING=true\n\n")
-		}
-	}
 
 	if update.Enabled() {
 		updateCheckRes := make(chan *update.UpdateInfo, 1)
@@ -193,15 +188,12 @@ func runCmd(ctx context.Context, ver, commit, buildDate string, format *printer.
 
 	rootCmd.Flags().BoolVar(&skillFlag, "skill", false, "Print the agent skill file and exit")
 
-	cfg, err := config.New()
-	if err != nil {
-		return err
-	}
+	cfg := config.New()
 
 	rootCmd.PersistentFlags().StringVar(&cfg.BaseURL,
 		"api-url", ps.DefaultBaseURL, "The base URL for the PlanetScale API.")
 	rootCmd.PersistentFlags().StringVar(&cfg.AccessToken,
-		"api-token", cfg.AccessToken, "The API token to use for authenticating against the PlanetScale API.")
+		"api-token", "", "The API token to use for authenticating against the PlanetScale API.")
 
 	rootCmd.PersistentFlags().VarP(printer.NewFormatValue(printer.Human, format), "format", "f",
 		"Show output in a specific format. Possible values: [human, json, csv]")
@@ -247,9 +239,6 @@ func runCmd(ctx context.Context, ver, commit, buildDate string, format *printer.
 	rootCmd.PersistentFlags().MarkDeprecated("service-token-name", "use --service-token-id instead")
 	rootCmd.PersistentFlags().MarkHidden("service-token-name")
 
-	// We don't want to show the default value
-	rootCmd.PersistentFlags().Lookup("api-token").DefValue = ""
-
 	// Add command groups for better organization
 	// Every command's help/usage output ends with a pointer to the embedded
 	// agent guide, so agents that discover pscale via --help (rather than a
@@ -265,10 +254,7 @@ func runCmd(ctx context.Context, ver, commit, buildDate string, format *printer.
 		Long:  clicontent.AgentGuide,
 	})
 
-	rootCmd.AddGroup(&cobra.Group{ID: "database", Title: printer.Bold("MySQL & PostgreSQL database commands:")})
-	rootCmd.AddGroup(&cobra.Group{ID: "vitess", Title: printer.Bold("Vitess/MySQL-specific commands:")})
-	rootCmd.AddGroup(&cobra.Group{ID: "postgres", Title: printer.Bold("PostgreSQL-specific commands:")})
-	rootCmd.AddGroup(&cobra.Group{ID: "platform", Title: printer.Bold("Platform & account management:")})
+	addCommandGroups(rootCmd)
 
 	loginCmd := auth.LoginCmd(ch)
 	loginCmd.Hidden = true
@@ -327,11 +313,15 @@ func runCmd(ctx context.Context, ver, commit, buildDate string, format *printer.
 	tokenCmd.GroupID = "platform"
 	rootCmd.AddCommand(tokenCmd)
 
+	oidcTrustCmd := oidctrust.OIDCTrustCmd(ch)
+	oidcTrustCmd.GroupID = "platform"
+	rootCmd.AddCommand(oidcTrustCmd)
+
 	versionCmd := version.VersionCmd(ch, ver, commit, buildDate)
 	versionCmd.GroupID = "platform"
 	rootCmd.AddCommand(versionCmd)
 
-	// Database management commands (Both databases)
+	// Database management commands shared across database engines.
 	backupCmd := backup.BackupCmd(ch)
 	backupCmd.GroupID = "database"
 	rootCmd.AddCommand(backupCmd)
@@ -352,6 +342,10 @@ func runCmd(ctx context.Context, ver, commit, buildDate string, format *printer.
 	inspectCmd.GroupID = "database"
 	rootCmd.AddCommand(inspectCmd)
 
+	logsCmd := logs.LogsCmd(ch)
+	logsCmd.GroupID = "database"
+	rootCmd.AddCommand(logsCmd)
+
 	metricsCmd := metrics.MetricsCmd(ch)
 	metricsCmd.GroupID = "database"
 	rootCmd.AddCommand(metricsCmd)
@@ -364,10 +358,6 @@ func runCmd(ctx context.Context, ver, commit, buildDate string, format *printer.
 	connectCmd := connect.ConnectCmd(ch)
 	connectCmd.GroupID = "vitess"
 	rootCmd.AddCommand(connectCmd)
-
-	dataimportsCmd := dataimports.DataImportsCmd(ch)
-	dataimportsCmd.GroupID = "vitess"
-	rootCmd.AddCommand(dataimportsCmd)
 
 	deployRequestCmd := deployrequest.DeployRequestCmd(ch)
 	deployRequestCmd.GroupID = "vitess"
@@ -402,16 +392,17 @@ func runCmd(ctx context.Context, ver, commit, buildDate string, format *printer.
 	rootCmd.AddCommand(workflowCmd)
 
 	roleCmd := role.RoleCmd(ch)
-	roleCmd.GroupID = "postgres"
+	roleCmd.GroupID = "database"
 	rootCmd.AddCommand(roleCmd)
 
 	pgbouncerCmd := pgbouncer.Cmd(ch)
 	pgbouncerCmd.GroupID = "postgres"
 	rootCmd.AddCommand(pgbouncerCmd)
 
-	readOnlyReplicaCmd := readonlyreplica.Cmd(ch)
-	readOnlyReplicaCmd.GroupID = "postgres"
-	rootCmd.AddCommand(readOnlyReplicaCmd)
+	dedicatedReadReplicaCmd := dedicatedreadreplica.Cmd(ch)
+	dedicatedReadReplicaCmd.GroupID = "postgres"
+	rootCmd.AddCommand(dedicatedReadReplicaCmd)
+	rootCmd.AddCommand(dedicatedreadreplica.DeprecatedCmd(ch))
 
 	trafficCmd := trafficcontrol.TrafficCmd(ch)
 	trafficCmd.GroupID = "postgres"
@@ -419,7 +410,59 @@ func runCmd(ctx context.Context, ver, commit, buildDate string, format *printer.
 
 	annotateRequiredFlags(rootCmd)
 
+	if err := checkUnknownSubcommand(rootCmd, os.Args[1:]); err != nil {
+		return err
+	}
+
 	return rootCmd.ExecuteContext(ctx)
+}
+
+// checkUnknownSubcommand reports an unknown subcommand of pscale or a command
+// group. Cobra misses these: TraverseChildren skips its unknown-command check,
+// and groups have no Run, so it prints help and exits 0.
+func checkUnknownSubcommand(root *cobra.Command, args []string) error {
+	// Cobra adds the __complete and help commands in ExecuteC, after this runs.
+	if len(args) > 0 && strings.HasPrefix(args[0], "__") {
+		return nil
+	}
+	root.InitDefaultHelpCmd()
+
+	cmd, rest, err := root.Traverse(args)
+	if err != nil || cmd == nil || !cmd.HasSubCommands() {
+		return nil
+	}
+	// Runnable commands validate their own args.
+	if cmd.Runnable() && cmd != root {
+		return nil
+	}
+
+	// Parsing applies --format to the error and keeps flag values from reading
+	// as subcommands. Flag errors are left for cobra to report.
+	cmd.InitDefaultHelpFlag()
+	if err := cmd.ParseFlags(rest); err != nil {
+		return nil
+	}
+	positional := cmd.Flags().Args()
+	if len(positional) == 0 {
+		return nil
+	}
+
+	msg := fmt.Sprintf("unknown command %q for %q", positional[0], cmd.CommandPath())
+	if cmd.SuggestionsMinimumDistance <= 0 {
+		cmd.SuggestionsMinimumDistance = 2 // cobra's default
+	}
+	if suggestions := cmd.SuggestionsFor(positional[0]); !cmd.DisableSuggestions && len(suggestions) > 0 {
+		msg += "\n\nDid you mean this?\n\t" + strings.Join(suggestions, "\n\t")
+	}
+	msg += fmt.Sprintf("\n\nRun '%s --help' for usage.", cmd.CommandPath())
+	return errors.New(msg)
+}
+
+func addCommandGroups(cmd *cobra.Command) {
+	cmd.AddGroup(&cobra.Group{ID: "database", Title: printer.Bold("MySQL, Postgres, and Neki database commands:")})
+	cmd.AddGroup(&cobra.Group{ID: "vitess", Title: printer.Bold("Vitess/MySQL-specific commands:")})
+	cmd.AddGroup(&cobra.Group{ID: "postgres", Title: printer.Bold("PostgreSQL-specific commands:")})
+	cmd.AddGroup(&cobra.Group{ID: "platform", Title: printer.Bold("Platform & account management:")})
 }
 
 // annotateRequiredFlags walks the command tree and appends "(required)" to the

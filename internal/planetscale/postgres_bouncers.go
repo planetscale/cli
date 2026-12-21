@@ -34,29 +34,39 @@ type PostgresBouncerParameter struct {
 	DisplayName   string    `json:"display_name"`
 	Category      string    `json:"category"`
 	Description   string    `json:"description"`
-	Immutable     bool      `json:"immutable"`
 	ParameterType string    `json:"parameter_type"`
 	DefaultValue  string    `json:"default_value"`
 	Value         string    `json:"value"`
 	Required      bool      `json:"required"`
 	Restart       bool      `json:"restart"`
+	Internal      bool      `json:"internal"`
 	CreatedAt     time.Time `json:"created_at"`
 	UpdatedAt     time.Time `json:"updated_at"`
 }
 
+// PostgresBouncerZoneReplicas is the replica count for one availability zone
+// of a dedicated PgBouncer.
+type PostgresBouncerZoneReplicas struct {
+	Zone     string `json:"zone"`
+	Replicas int    `json:"replicas"`
+}
+
 // PostgresBouncer represents a dedicated PgBouncer for a Postgres branch.
 type PostgresBouncer struct {
-	ID              string                      `json:"id"`
-	Name            string                      `json:"name"`
-	SKU             *PostgresBouncerSKU         `json:"sku"`
-	Target          string                      `json:"target"`
-	ReplicasPerCell int                         `json:"replicas_per_cell"`
-	CreatedAt       time.Time                   `json:"created_at"`
-	UpdatedAt       time.Time                   `json:"updated_at"`
-	DeletedAt       *time.Time                  `json:"deleted_at"`
-	Actor           Actor                       `json:"actor"`
-	Branch          PostgresBouncerBranch       `json:"branch"`
-	Parameters      []*PostgresBouncerParameter `json:"parameters"`
+	ID              string              `json:"id"`
+	Name            string              `json:"name"`
+	SKU             *PostgresBouncerSKU `json:"sku"`
+	Target          string              `json:"target"`
+	ReplicasPerCell int                 `json:"replicas_per_cell"`
+	// ReplicasPerZone overrides ReplicasPerCell in the listed zones. It is
+	// nil when the API omits it, and empty when no zone has a count.
+	ReplicasPerZone *[]PostgresBouncerZoneReplicas `json:"replicas_per_zone,omitempty"`
+	CreatedAt       time.Time                      `json:"created_at"`
+	UpdatedAt       time.Time                      `json:"updated_at"`
+	DeletedAt       *time.Time                     `json:"deleted_at"`
+	Actor           Actor                          `json:"actor"`
+	Branch          PostgresBouncerBranch          `json:"branch"`
+	Parameters      []*PostgresBouncerParameter    `json:"parameters"`
 	// Deprecated response fields retained for compatibility with older API payloads.
 	BouncerSize string `json:"bouncer_size,omitempty"`
 }
@@ -82,13 +92,14 @@ type GetPostgresBouncerRequest struct {
 
 // CreatePostgresBouncerRequest encapsulates creating a dedicated PgBouncer.
 type CreatePostgresBouncerRequest struct {
-	Organization    string `json:"-"`
-	Database        string `json:"-"`
-	Branch          string `json:"-"`
-	Name            string `json:"name,omitempty"`
-	Target          string `json:"target"`
-	BouncerSize     string `json:"bouncer_size,omitempty"`
-	ReplicasPerCell *int   `json:"replicas_per_cell,omitempty"`
+	Organization    string                         `json:"-"`
+	Database        string                         `json:"-"`
+	Branch          string                         `json:"-"`
+	Name            string                         `json:"name,omitempty"`
+	Target          string                         `json:"target"`
+	BouncerSize     string                         `json:"bouncer_size,omitempty"`
+	ReplicasPerCell *int                           `json:"replicas_per_cell,omitempty"`
+	ReplicasPerZone *[]PostgresBouncerZoneReplicas `json:"replicas_per_zone,omitempty"`
 }
 
 // DeletePostgresBouncerRequest encapsulates deleting a PgBouncer by name.
@@ -108,6 +119,9 @@ type PostgresBouncersService interface {
 	ListResizes(context.Context, *ListPostgresBouncerResizesRequest, ...ListOption) ([]*PostgresBouncerResizeRequest, error)
 	Resize(context.Context, *ResizePostgresBouncerRequest) (*PostgresBouncerResizeRequest, error)
 	CancelResizes(context.Context, *CancelPostgresBouncerResizesRequest) error
+	CreateRestart(context.Context, *CreatePostgresBouncerRestartRequest) (*PostgresBouncerRestart, error)
+	ListRestarts(context.Context, *ListPostgresBouncerRestartsRequest, ...ListOption) ([]*PostgresBouncerRestart, error)
+	GetRestart(context.Context, *GetPostgresBouncerRestartRequest) (*PostgresBouncerRestart, error)
 }
 
 type postgresBouncersService struct {

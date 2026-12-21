@@ -83,7 +83,7 @@ func DeleteCmd(ch *cmdutil.Helper) *cobra.Command {
 				printer.BoldBlue(keyspace), printer.BoldBlue(database), printer.BoldBlue(branch)))
 			defer end()
 
-			err = client.Keyspaces.Delete(ctx, &planetscale.DeleteKeyspaceRequest{
+			kdr, err := client.Keyspaces.Delete(ctx, &planetscale.DeleteKeyspaceRequest{
 				Organization: ch.Config.Organization,
 				Database:     database,
 				Branch:       branch,
@@ -100,6 +100,13 @@ func DeleteCmd(ch *cmdutil.Helper) *cobra.Command {
 			}
 
 			end()
+
+			if kdr != nil {
+				return &cmdutil.Error{
+					Msg:      fmt.Sprintf("A deletion request for keyspace %s was successfully created. Keyspace will be deleted after another database administrator also requests deletion.", printer.BoldBlue(keyspace)),
+					ExitCode: cmdutil.ActionRequestedExitCode,
+				}
+			}
 
 			if ch.Printer.Format() == printer.Human {
 				ch.Printer.Printf("Keyspace %s was successfully deleted from %s/%s.\n",

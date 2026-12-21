@@ -5,17 +5,21 @@ import (
 	"errors"
 	"fmt"
 	"runtime"
+	"strings"
 
 	"github.com/hashicorp/go-cleanhttp"
 	psauth "github.com/planetscale/cli/internal/auth"
 	"github.com/planetscale/cli/internal/cmdutil"
 	"github.com/planetscale/cli/internal/config"
+	"github.com/planetscale/cli/internal/dpop"
 	"github.com/planetscale/cli/internal/planetscale"
 	"github.com/planetscale/cli/internal/printer"
 
 	"github.com/fatih/color"
 	"github.com/spf13/cobra"
 )
+
+const savingCredentialsMessage = "Access approved. Saving credentials to your system keyring; if it asks to be unlocked, enter your keyring password..."
 
 // LoginCmd is the command for logging into a PlanetScale account.
 func LoginCmd(ch *cmdutil.Helper) *cobra.Command {
@@ -34,7 +38,14 @@ func LoginCmd(ch *cmdutil.Helper) *cobra.Command {
 			}
 
 			clientID, clientSecret = resolveOAuthClient(clientID, clientSecret)
-			authenticator, err := psauth.New(cleanhttp.DefaultClient(), clientID, clientSecret, psauth.SetBaseURL(authURL))
+			key, err := dpop.NewKey()
+			if err != nil {
+				if jsonMode {
+					return finishLoginErrorJSON(ch, "AUTH_INIT_FAILED", "Failed to initialize login", err)
+				}
+				return err
+			}
+			authenticator, err := psauth.New(cleanhttp.DefaultClient(), clientID, clientSecret, psauth.SetBaseURL(authURL), psauth.WithDPoPKey(key))
 			if err != nil {
 				if jsonMode {
 					return finishLoginErrorJSON(ch, "AUTH_INIT_FAILED", "Failed to initialize login", err)
@@ -82,13 +93,13 @@ func LoginCmd(ch *cmdutil.Helper) *cobra.Command {
 				ch.Printer.Printf("\nIf something goes wrong, copy and paste this URL into your browser: %s\n\n", printer.Bold(deviceVerification.VerificationCompleteURL))
 			}
 
-			var end func()
+			var progress *printer.ProgressHandle
 			if !jsonMode {
-				end = ch.Printer.PrintProgress("Waiting for confirmation...")
-				defer end()
+				progress = ch.Printer.StartProgress("Waiting for confirmation...")
+				defer progress.Stop()
 			}
 
-			accessToken, err := authenticator.GetAccessTokenForDevice(ctx, *deviceVerification)
+			tok, err := authenticator.GetAccessTokenForDevice(ctx, *deviceVerification)
 			if err != nil {
 				if jsonMode {
 					return finishLoginErrorJSON(ch, "DEVICE_AUTH_FAILED", "Device authorization failed or timed out", err)
@@ -96,7 +107,19 @@ func LoginCmd(ch *cmdutil.Helper) *cobra.Command {
 				return err
 			}
 
-			err = config.WriteAccessToken(accessToken)
+			// Saving to the system keyring can block on an unlock prompt,
+			// such as GNOME Keyring's password dialog, which may open on
+			// another screen. Without this, login looks stuck waiting for the
+			// browser even though access was already approved.
+			progress.Update(savingCredentialsMessage)
+
+			accessToken := tok.AccessToken
+			if strings.EqualFold(tok.TokenType, "DPoP") {
+				err = config.WriteDPoPAccessToken(accessToken, key)
+			} else {
+				key = nil
+				err = config.WriteAccessToken(accessToken)
+			}
 			if err != nil {
 				if jsonMode {
 					return finishLoginErrorJSON(ch, "TOKEN_SAVE_FAILED", "Failed to save access token", err)
@@ -108,11 +131,9 @@ func LoginCmd(ch *cmdutil.Helper) *cobra.Command {
 				return fmt.Errorf("error logging in: %w\n\nPlease ensure you have write permissions to the configuration directory: %s", err, configDir)
 			}
 
-			if end != nil {
-				end()
-			}
+			progress.Stop()
 
-			orgSetupErr := writeDefaultOrganizationIfNeeded(ctx, ch, accessToken, authURL)
+			orgSetupErr := writeDefaultOrganizationIfNeeded(ctx, ch, accessToken, key, authURL)
 
 			if jsonMode {
 				return finishLoginJSON(ch, orgSetupErr)
@@ -165,7 +186,7 @@ func finishLoginJSON(ch *cmdutil.Helper, orgSetupErr error) error {
 	return nil
 }
 
-func writeDefaultOrganizationIfNeeded(ctx context.Context, ch *cmdutil.Helper, accessToken, authURL string) error {
+func writeDefaultOrganizationIfNeeded(ctx context.Context, ch *cmdutil.Helper, accessToken string, key *dpop.Key, authURL string) error {
 	writeConfig := false
 	cfg, err := ch.ConfigFS.DefaultConfig()
 	if err != nil {
@@ -173,18 +194,18 @@ func writeDefaultOrganizationIfNeeded(ctx context.Context, ch *cmdutil.Helper, a
 	}
 
 	if !writeConfig && cfg.Organization != "" {
-		hasOrg, _ := hasOrg(ctx, cfg.Organization, accessToken, authURL)
+		hasOrg, _ := hasOrg(ctx, cfg.Organization, accessToken, key, authURL)
 		writeConfig = !hasOrg
 	}
 
 	if writeConfig || cfg.Organization == "" {
-		return writeDefaultOrganization(ctx, accessToken, authURL)
+		return writeDefaultOrganization(ctx, accessToken, key, authURL)
 	}
 	return nil
 }
 
-func writeDefaultOrganization(ctx context.Context, accessToken, authURL string) error {
-	orgs, err := listCurrentOrgs(ctx, accessToken, authURL)
+func writeDefaultOrganization(ctx context.Context, accessToken string, key *dpop.Key, authURL string) error {
+	orgs, err := listCurrentOrgs(ctx, accessToken, key, authURL)
 	if err != nil {
 		return err
 	}
@@ -204,8 +225,8 @@ func writeDefaultOrganization(ctx context.Context, accessToken, authURL string) 
 	return nil
 }
 
-func hasOrg(ctx context.Context, org, accessToken, authURL string) (bool, error) {
-	currentOrgs, err := listCurrentOrgs(ctx, accessToken, authURL)
+func hasOrg(ctx context.Context, org, accessToken string, key *dpop.Key, authURL string) (bool, error) {
+	currentOrgs, err := listCurrentOrgs(ctx, accessToken, key, authURL)
 	if err != nil {
 		return false, err
 	}
@@ -219,11 +240,12 @@ func hasOrg(ctx context.Context, org, accessToken, authURL string) (bool, error)
 	return false, nil
 }
 
-func listCurrentOrgs(ctx context.Context, accessToken, authURL string) ([]*planetscale.Organization, error) {
-	client, err := planetscale.NewClient(
-		planetscale.WithAccessToken(accessToken),
-		planetscale.WithBaseURL(authURL),
-	)
+func listCurrentOrgs(ctx context.Context, accessToken string, key *dpop.Key, authURL string) ([]*planetscale.Organization, error) {
+	tokenOpt := planetscale.WithAccessToken(accessToken)
+	if key != nil {
+		tokenOpt = planetscale.WithDPoPAccessToken(accessToken, key)
+	}
+	client, err := planetscale.NewClient(tokenOpt, planetscale.WithBaseURL(authURL))
 	if err != nil {
 		return nil, cmdutil.HandleError(err)
 	}

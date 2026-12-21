@@ -79,7 +79,7 @@ func TestKeyspace_UpdateSettingsCmd_OnlyVReplicationFlags(t *testing.T) {
 			c.Assert(req.Organization, qt.Equals, org)
 			c.Assert(req.Branch, qt.Equals, branch)
 			c.Assert(req.Keyspace, qt.Equals, keyspace)
-			c.Assert(req.ReplicationDurabilityConstraints.Strategy, qt.Equals, rdcStrategy)
+			c.Assert(req.ReplicationDurabilityConstraints, qt.IsNil)
 			c.Assert(req.VReplicationFlags.OptimizeInserts, qt.Equals, false)
 			c.Assert(req.VReplicationFlags.AllowNoBlobBinlogRowImage, qt.Equals, false)
 			c.Assert(req.VReplicationFlags.VPlayerBatching, qt.Equals, true)
@@ -289,9 +289,7 @@ func TestKeyspace_UpdateSettingsCmd_OnlyDurabilityConstraints(t *testing.T) {
 			c.Assert(req.Branch, qt.Equals, branch)
 			c.Assert(req.Keyspace, qt.Equals, keyspace)
 			c.Assert(req.ReplicationDurabilityConstraints.Strategy, qt.Equals, updatedRdcStrategy)
-			c.Assert(req.VReplicationFlags.OptimizeInserts, qt.Equals, true)
-			c.Assert(req.VReplicationFlags.AllowNoBlobBinlogRowImage, qt.Equals, true)
-			c.Assert(req.VReplicationFlags.VPlayerBatching, qt.Equals, false)
+			c.Assert(req.VReplicationFlags, qt.IsNil)
 
 			return updatedKs, nil
 		},
@@ -318,7 +316,7 @@ func TestKeyspace_UpdateSettingsCmd_OnlyDurabilityConstraints(t *testing.T) {
 	})
 	err := cmd.Execute()
 	c.Assert(err, qt.IsNil)
-	c.Assert(svc.GetFnInvoked, qt.IsTrue)
+	c.Assert(svc.GetFnInvoked, qt.IsFalse)
 	c.Assert(svc.UpdateSettingsFnInvoked, qt.IsTrue)
 	c.Assert(buf.String(), qt.JSONEquals, updatedKs)
 }
@@ -384,9 +382,8 @@ func TestKeyspace_UpdateSettingsCmd_NilVReplicationFlags(t *testing.T) {
 			c.Assert(req.Branch, qt.Equals, branch)
 			c.Assert(req.Keyspace, qt.Equals, keyspace)
 
-			// Check that ReplicationDurabilityConstraints is unchanged and not nil
-			c.Assert(req.ReplicationDurabilityConstraints, qt.Not(qt.IsNil))
-			c.Assert(req.ReplicationDurabilityConstraints.Strategy, qt.Equals, rdcStrategy)
+			// Durability constraints were not changed, so they are not sent.
+			c.Assert(req.ReplicationDurabilityConstraints, qt.IsNil)
 
 			// Check that VReplication flags are initialized (since flags were provided)
 			c.Assert(req.VReplicationFlags, qt.Not(qt.IsNil))
@@ -493,11 +490,8 @@ func TestKeyspace_UpdateSettingsCmd_NilReplicationDurabilityConstraints(t *testi
 			c.Assert(req.ReplicationDurabilityConstraints, qt.Not(qt.IsNil))
 			c.Assert(req.ReplicationDurabilityConstraints.Strategy, qt.Equals, updatedRdcStrategy)
 
-			// VReplication flags should be maintained and not nil
-			c.Assert(req.VReplicationFlags, qt.Not(qt.IsNil))
-			c.Assert(req.VReplicationFlags.OptimizeInserts, qt.Equals, true)
-			c.Assert(req.VReplicationFlags.AllowNoBlobBinlogRowImage, qt.Equals, true)
-			c.Assert(req.VReplicationFlags.VPlayerBatching, qt.Equals, false)
+			// VReplication flags were not changed, so they are not sent.
+			c.Assert(req.VReplicationFlags, qt.IsNil)
 
 			return updatedKs, nil
 		},
@@ -524,7 +518,7 @@ func TestKeyspace_UpdateSettingsCmd_NilReplicationDurabilityConstraints(t *testi
 	})
 	err := cmd.Execute()
 	c.Assert(err, qt.IsNil)
-	c.Assert(svc.GetFnInvoked, qt.IsTrue)
+	c.Assert(svc.GetFnInvoked, qt.IsFalse)
 	c.Assert(svc.UpdateSettingsFnInvoked, qt.IsTrue)
 	c.Assert(buf.String(), qt.JSONEquals, updatedKs)
 }
@@ -614,9 +608,1073 @@ func TestKeyspace_UpdateSettingsCmd_PreserveNilValues(t *testing.T) {
 	})
 	err := cmd.Execute()
 	c.Assert(err, qt.IsNil)
-	c.Assert(svc.GetFnInvoked, qt.IsTrue)
+	c.Assert(svc.GetFnInvoked, qt.IsFalse)
 	c.Assert(svc.UpdateSettingsFnInvoked, qt.IsTrue)
 	c.Assert(buf.String(), qt.JSONEquals, updatedKs)
+}
+
+func boolPtr(b bool) *bool { return &b }
+
+// Regression: the API may return no throttler at all. A threshold-only update
+// must not send enabled=false and silently turn the throttler off.
+func TestKeyspace_UpdateSettingsCmd_ThresholdOnlyWithNoExistingThrottler(t *testing.T) {
+	c := qt.New(t)
+
+	var buf bytes.Buffer
+	format := printer.JSON
+
+	p := printer.NewPrinter(&format)
+	p.SetResourceOutput(&buf)
+
+	org := "planetscale"
+	db := "planetscale"
+	branch := "main"
+	keyspace := "sharded"
+
+	ks := &ps.Keyspace{ID: "ks1", Name: keyspace, Throttler: nil}
+
+	svc := &mock.KeyspacesService{
+		GetFn: func(ctx context.Context, req *ps.GetKeyspaceRequest) (*ps.Keyspace, error) {
+			return ks, nil
+		},
+		UpdateSettingsFn: func(ctx context.Context, req *ps.UpdateKeyspaceSettingsRequest) (*ps.Keyspace, error) {
+			c.Assert(req.Throttler, qt.Not(qt.IsNil))
+			c.Assert(req.Throttler.Enabled, qt.IsNil)
+			c.Assert(*req.Throttler.Threshold, qt.Equals, 10.0)
+
+			return ks, nil
+		},
+	}
+
+	ch := &cmdutil.Helper{
+		Printer: p,
+		Config: &config.Config{
+			Organization: org,
+		},
+		Client: func() (*ps.Client, error) {
+			return &ps.Client{
+				Keyspaces: svc,
+			}, nil
+		},
+	}
+
+	cmd := UpdateSettingsCmd(ch)
+	cmd.SetArgs([]string{db, branch, keyspace, "--throttler-threshold=10"})
+	err := cmd.Execute()
+	c.Assert(err, qt.IsNil)
+	c.Assert(svc.UpdateSettingsFnInvoked, qt.IsTrue)
+}
+
+func TestKeyspace_UpdateSettingsCmd_DisableThrottler(t *testing.T) {
+	c := qt.New(t)
+
+	var buf bytes.Buffer
+	format := printer.JSON
+
+	p := printer.NewPrinter(&format)
+	p.SetResourceOutput(&buf)
+
+	org := "planetscale"
+	db := "planetscale"
+	branch := "main"
+	keyspace := "sharded"
+
+	ts := time.Now()
+	threshold := 5.0
+
+	ks := &ps.Keyspace{
+		ID:        "ks1",
+		Name:      keyspace,
+		CreatedAt: ts,
+		UpdatedAt: ts,
+		Throttler: &ps.KeyspaceThrottler{Enabled: boolPtr(true), Threshold: &threshold},
+	}
+
+	updatedKs := &ps.Keyspace{
+		ID:        "ks1",
+		Name:      keyspace,
+		CreatedAt: ts,
+		UpdatedAt: ts,
+		Throttler: &ps.KeyspaceThrottler{Enabled: boolPtr(false), Threshold: &threshold},
+	}
+
+	svc := &mock.KeyspacesService{
+		GetFn: func(ctx context.Context, req *ps.GetKeyspaceRequest) (*ps.Keyspace, error) {
+			return ks, nil
+		},
+		UpdateSettingsFn: func(ctx context.Context, req *ps.UpdateKeyspaceSettingsRequest) (*ps.Keyspace, error) {
+			c.Assert(req.Throttler, qt.Not(qt.IsNil))
+			c.Assert(req.Throttler.Enabled, qt.Not(qt.IsNil))
+			c.Assert(*req.Throttler.Enabled, qt.Equals, false)
+			// The threshold was not changed, so the API keeps its current value.
+			c.Assert(req.Throttler.Threshold, qt.IsNil)
+
+			return updatedKs, nil
+		},
+	}
+
+	ch := &cmdutil.Helper{
+		Printer: p,
+		Config: &config.Config{
+			Organization: org,
+		},
+		Client: func() (*ps.Client, error) {
+			return &ps.Client{
+				Keyspaces: svc,
+			}, nil
+		},
+	}
+
+	cmd := UpdateSettingsCmd(ch)
+	cmd.SetArgs([]string{db, branch, keyspace, "--throttler-enabled=false"})
+	err := cmd.Execute()
+	c.Assert(err, qt.IsNil)
+	c.Assert(svc.UpdateSettingsFnInvoked, qt.IsTrue)
+	c.Assert(buf.String(), qt.JSONEquals, updatedKs)
+}
+
+func TestKeyspace_UpdateSettingsCmd_ThrottlerThresholdOnly(t *testing.T) {
+	c := qt.New(t)
+
+	var buf bytes.Buffer
+	format := printer.JSON
+
+	p := printer.NewPrinter(&format)
+	p.SetResourceOutput(&buf)
+
+	org := "planetscale"
+	db := "planetscale"
+	branch := "main"
+	keyspace := "sharded"
+
+	ts := time.Now()
+	initial := 5.0
+	updated := 10.0
+
+	ks := &ps.Keyspace{
+		ID:        "ks1",
+		Name:      keyspace,
+		CreatedAt: ts,
+		UpdatedAt: ts,
+		Throttler: &ps.KeyspaceThrottler{Enabled: boolPtr(true), Threshold: &initial},
+	}
+
+	updatedKs := &ps.Keyspace{
+		ID:        "ks1",
+		Name:      keyspace,
+		CreatedAt: ts,
+		UpdatedAt: ts,
+		Throttler: &ps.KeyspaceThrottler{Enabled: boolPtr(true), Threshold: &updated},
+	}
+
+	svc := &mock.KeyspacesService{
+		GetFn: func(ctx context.Context, req *ps.GetKeyspaceRequest) (*ps.Keyspace, error) {
+			return ks, nil
+		},
+		UpdateSettingsFn: func(ctx context.Context, req *ps.UpdateKeyspaceSettingsRequest) (*ps.Keyspace, error) {
+			// Changing only the threshold must not disable the throttler.
+			c.Assert(req.Throttler.Enabled, qt.IsNil)
+			c.Assert(*req.Throttler.Threshold, qt.Equals, 10.0)
+
+			return updatedKs, nil
+		},
+	}
+
+	ch := &cmdutil.Helper{
+		Printer: p,
+		Config: &config.Config{
+			Organization: org,
+		},
+		Client: func() (*ps.Client, error) {
+			return &ps.Client{
+				Keyspaces: svc,
+			}, nil
+		},
+	}
+
+	cmd := UpdateSettingsCmd(ch)
+	cmd.SetArgs([]string{db, branch, keyspace, "--throttler-threshold=10"})
+	err := cmd.Execute()
+	c.Assert(err, qt.IsNil)
+	c.Assert(svc.UpdateSettingsFnInvoked, qt.IsTrue)
+	c.Assert(buf.String(), qt.JSONEquals, updatedKs)
+}
+
+func TestKeyspace_UpdateSettingsCmd_RejectsNegativeThrottlerThreshold(t *testing.T) {
+	c := qt.New(t)
+
+	var buf bytes.Buffer
+	format := printer.JSON
+
+	p := printer.NewPrinter(&format)
+	p.SetResourceOutput(&buf)
+
+	org := "planetscale"
+	db := "planetscale"
+	branch := "main"
+	keyspace := "sharded"
+
+	svc := &mock.KeyspacesService{
+		GetFn: func(ctx context.Context, req *ps.GetKeyspaceRequest) (*ps.Keyspace, error) {
+			return &ps.Keyspace{ID: "ks1", Name: keyspace}, nil
+		},
+	}
+
+	ch := &cmdutil.Helper{
+		Printer: p,
+		Config: &config.Config{
+			Organization: org,
+		},
+		Client: func() (*ps.Client, error) {
+			return &ps.Client{
+				Keyspaces: svc,
+			}, nil
+		},
+	}
+
+	cmd := UpdateSettingsCmd(ch)
+	cmd.SetArgs([]string{db, branch, keyspace, "--throttler-threshold=-1"})
+	err := cmd.Execute()
+	c.Assert(err, qt.ErrorMatches, ".*throttler-threshold must be greater than or equal to 0")
+	c.Assert(svc.GetFnInvoked, qt.IsFalse)
+	c.Assert(svc.UpdateSettingsFnInvoked, qt.IsFalse)
+}
+
+func TestKeyspace_UpdateSettingsCmd_MaxRollout(t *testing.T) {
+	c := qt.New(t)
+
+	var buf bytes.Buffer
+	format := printer.JSON
+
+	p := printer.NewPrinter(&format)
+	p.SetResourceOutput(&buf)
+
+	org := "planetscale"
+	db := "planetscale"
+	branch := "main"
+	keyspace := "sharded"
+
+	ts := time.Now()
+	maxRollout := 8
+
+	updatedKs := &ps.Keyspace{
+		ID:         "ks1",
+		Name:       keyspace,
+		CreatedAt:  ts,
+		UpdatedAt:  ts,
+		MaxRollout: &maxRollout,
+	}
+
+	svc := &mock.KeyspacesService{
+		GetFn: func(ctx context.Context, req *ps.GetKeyspaceRequest) (*ps.Keyspace, error) {
+			return &ps.Keyspace{
+				ID:   "ks1",
+				Name: keyspace,
+				ReplicationDurabilityConstraints: &ps.ReplicationDurabilityConstraints{
+					Strategy: "",
+				},
+			}, nil
+		},
+		UpdateSettingsFn: func(ctx context.Context, req *ps.UpdateKeyspaceSettingsRequest) (*ps.Keyspace, error) {
+			c.Assert(req.MaxRollout, qt.Not(qt.IsNil))
+			c.Assert(*req.MaxRollout, qt.Equals, 8)
+			c.Assert(req.Throttler, qt.IsNil)
+			c.Assert(req.ReplicationDurabilityConstraints, qt.IsNil)
+			c.Assert(req.VReplicationFlags, qt.IsNil)
+
+			return updatedKs, nil
+		},
+	}
+
+	ch := &cmdutil.Helper{
+		Printer: p,
+		Config: &config.Config{
+			Organization: org,
+		},
+		Client: func() (*ps.Client, error) {
+			return &ps.Client{
+				Keyspaces: svc,
+			}, nil
+		},
+	}
+
+	cmd := UpdateSettingsCmd(ch)
+	cmd.SetArgs([]string{db, branch, keyspace, "--max-rollout=8"})
+	err := cmd.Execute()
+	c.Assert(err, qt.IsNil)
+	c.Assert(svc.GetFnInvoked, qt.IsFalse)
+	c.Assert(svc.UpdateSettingsFnInvoked, qt.IsTrue)
+	c.Assert(buf.String(), qt.JSONEquals, updatedKs)
+}
+
+func TestKeyspace_UpdateSettingsCmd_RejectsOutOfRangeMaxRollout(t *testing.T) {
+	c := qt.New(t)
+
+	var buf bytes.Buffer
+	format := printer.JSON
+
+	p := printer.NewPrinter(&format)
+	p.SetResourceOutput(&buf)
+
+	org := "planetscale"
+	db := "planetscale"
+	branch := "main"
+	keyspace := "sharded"
+
+	for _, arg := range []string{"--max-rollout=0", "--max-rollout=33"} {
+		svc := &mock.KeyspacesService{
+			GetFn: func(ctx context.Context, req *ps.GetKeyspaceRequest) (*ps.Keyspace, error) {
+				return &ps.Keyspace{ID: "ks1", Name: keyspace}, nil
+			},
+		}
+
+		ch := &cmdutil.Helper{
+			Printer: p,
+			Config: &config.Config{
+				Organization: org,
+			},
+			Client: func() (*ps.Client, error) {
+				return &ps.Client{
+					Keyspaces: svc,
+				}, nil
+			},
+		}
+
+		cmd := UpdateSettingsCmd(ch)
+		cmd.SetArgs([]string{db, branch, keyspace, arg})
+		err := cmd.Execute()
+		c.Assert(err, qt.ErrorMatches, ".*max-rollout must be between 1 and 32")
+		c.Assert(svc.GetFnInvoked, qt.IsFalse)
+		c.Assert(svc.UpdateSettingsFnInvoked, qt.IsFalse)
+	}
+}
+
+func TestKeyspace_UpdateSettingsCmd_OmittedMaxRolloutIsNotSent(t *testing.T) {
+	c := qt.New(t)
+
+	var buf bytes.Buffer
+	format := printer.JSON
+
+	p := printer.NewPrinter(&format)
+	p.SetResourceOutput(&buf)
+
+	org := "planetscale"
+	db := "planetscale"
+	branch := "main"
+	keyspace := "sharded"
+
+	svc := &mock.KeyspacesService{
+		GetFn: func(ctx context.Context, req *ps.GetKeyspaceRequest) (*ps.Keyspace, error) {
+			return &ps.Keyspace{ID: "ks1", Name: keyspace}, nil
+		},
+		UpdateSettingsFn: func(ctx context.Context, req *ps.UpdateKeyspaceSettingsRequest) (*ps.Keyspace, error) {
+			c.Assert(req.MaxRollout, qt.IsNil)
+			c.Assert(req.ReplicationDurabilityConstraints, qt.IsNil)
+			c.Assert(*req.Throttler.Threshold, qt.Equals, 10.0)
+
+			return &ps.Keyspace{ID: "ks1", Name: keyspace}, nil
+		},
+	}
+
+	ch := &cmdutil.Helper{
+		Printer: p,
+		Config: &config.Config{
+			Organization: org,
+		},
+		Client: func() (*ps.Client, error) {
+			return &ps.Client{
+				Keyspaces: svc,
+			}, nil
+		},
+	}
+
+	cmd := UpdateSettingsCmd(ch)
+	cmd.SetArgs([]string{db, branch, keyspace, "--throttler-threshold=10"})
+	err := cmd.Execute()
+	c.Assert(err, qt.IsNil)
+	c.Assert(svc.GetFnInvoked, qt.IsFalse)
+	c.Assert(svc.UpdateSettingsFnInvoked, qt.IsTrue)
+}
+
+func TestKeyspace_UpdateSettingsCmd_ThrottlerOnlyOmitsEmptyDurabilityStrategy(t *testing.T) {
+	c := qt.New(t)
+
+	var buf bytes.Buffer
+	format := printer.JSON
+
+	p := printer.NewPrinter(&format)
+	p.SetResourceOutput(&buf)
+
+	org := "planetscale"
+	db := "planetscale"
+	branch := "main"
+	keyspace := "sharded"
+
+	ks := &ps.Keyspace{
+		ID:   "ks1",
+		Name: keyspace,
+		ReplicationDurabilityConstraints: &ps.ReplicationDurabilityConstraints{
+			Strategy: "",
+		},
+	}
+
+	svc := &mock.KeyspacesService{
+		GetFn: func(ctx context.Context, req *ps.GetKeyspaceRequest) (*ps.Keyspace, error) {
+			return ks, nil
+		},
+		UpdateSettingsFn: func(ctx context.Context, req *ps.UpdateKeyspaceSettingsRequest) (*ps.Keyspace, error) {
+			c.Assert(req.ReplicationDurabilityConstraints, qt.IsNil)
+			c.Assert(req.VReplicationFlags, qt.IsNil)
+			c.Assert(req.MaxRollout, qt.IsNil)
+			c.Assert(*req.Throttler.Threshold, qt.Equals, 6.0)
+
+			return ks, nil
+		},
+	}
+
+	ch := &cmdutil.Helper{
+		Printer: p,
+		Config: &config.Config{
+			Organization: org,
+		},
+		Client: func() (*ps.Client, error) {
+			return &ps.Client{
+				Keyspaces: svc,
+			}, nil
+		},
+	}
+
+	cmd := UpdateSettingsCmd(ch)
+	cmd.SetArgs([]string{db, branch, keyspace, "--throttler-threshold=6"})
+	err := cmd.Execute()
+	c.Assert(err, qt.IsNil)
+	c.Assert(svc.GetFnInvoked, qt.IsFalse)
+	c.Assert(svc.UpdateSettingsFnInvoked, qt.IsTrue)
+}
+
+func TestKeyspace_UpdateSettingsCmd_MaxRolloutAndThrottlerSkipGet(t *testing.T) {
+	c := qt.New(t)
+
+	var buf bytes.Buffer
+	format := printer.JSON
+	p := printer.NewPrinter(&format)
+	p.SetResourceOutput(&buf)
+
+	svc := &mock.KeyspacesService{
+		GetFn: func(ctx context.Context, req *ps.GetKeyspaceRequest) (*ps.Keyspace, error) {
+			return &ps.Keyspace{
+				ID: "ks1",
+				ReplicationDurabilityConstraints: &ps.ReplicationDurabilityConstraints{
+					Strategy: "",
+				},
+			}, nil
+		},
+		UpdateSettingsFn: func(ctx context.Context, req *ps.UpdateKeyspaceSettingsRequest) (*ps.Keyspace, error) {
+			c.Assert(*req.MaxRollout, qt.Equals, 4)
+			c.Assert(*req.Throttler.Threshold, qt.Equals, 6.0)
+			c.Assert(req.Throttler.Enabled, qt.IsNil)
+			c.Assert(req.ReplicationDurabilityConstraints, qt.IsNil)
+			c.Assert(req.VReplicationFlags, qt.IsNil)
+			return &ps.Keyspace{ID: "ks1"}, nil
+		},
+	}
+
+	ch := &cmdutil.Helper{
+		Printer: p,
+		Config:  &config.Config{Organization: "planetscale"},
+		Client: func() (*ps.Client, error) {
+			return &ps.Client{Keyspaces: svc}, nil
+		},
+	}
+
+	cmd := UpdateSettingsCmd(ch)
+	cmd.SetArgs([]string{"planetscale", "main", "sharded", "--max-rollout=4", "--throttler-threshold=6"})
+	c.Assert(cmd.Execute(), qt.IsNil)
+	c.Assert(svc.GetFnInvoked, qt.IsFalse)
+	c.Assert(svc.UpdateSettingsFnInvoked, qt.IsTrue)
+}
+
+func TestKeyspace_UpdateSettingsCmd_MaxRolloutAndVReplicationFetchesOnce(t *testing.T) {
+	c := qt.New(t)
+
+	var buf bytes.Buffer
+	format := printer.JSON
+	p := printer.NewPrinter(&format)
+	p.SetResourceOutput(&buf)
+
+	svc := &mock.KeyspacesService{
+		GetFn: func(ctx context.Context, req *ps.GetKeyspaceRequest) (*ps.Keyspace, error) {
+			return &ps.Keyspace{
+				ID: "ks1",
+				VReplicationFlags: &ps.VReplicationFlags{
+					OptimizeInserts:           true,
+					AllowNoBlobBinlogRowImage: true,
+					VPlayerBatching:           true,
+				},
+				ReplicationDurabilityConstraints: &ps.ReplicationDurabilityConstraints{
+					Strategy: "",
+				},
+			}, nil
+		},
+		UpdateSettingsFn: func(ctx context.Context, req *ps.UpdateKeyspaceSettingsRequest) (*ps.Keyspace, error) {
+			c.Assert(*req.MaxRollout, qt.Equals, 4)
+			c.Assert(req.VReplicationFlags.OptimizeInserts, qt.Equals, true)
+			c.Assert(req.VReplicationFlags.AllowNoBlobBinlogRowImage, qt.Equals, true)
+			c.Assert(req.VReplicationFlags.VPlayerBatching, qt.Equals, false)
+			c.Assert(req.ReplicationDurabilityConstraints, qt.IsNil)
+			c.Assert(req.Throttler, qt.IsNil)
+			return &ps.Keyspace{ID: "ks1"}, nil
+		},
+	}
+
+	ch := &cmdutil.Helper{
+		Printer: p,
+		Config:  &config.Config{Organization: "planetscale"},
+		Client: func() (*ps.Client, error) {
+			return &ps.Client{Keyspaces: svc}, nil
+		},
+	}
+
+	cmd := UpdateSettingsCmd(ch)
+	cmd.SetArgs([]string{"planetscale", "main", "sharded", "--max-rollout=4", "--vreplication-batch-replication-events=false"})
+	c.Assert(cmd.Execute(), qt.IsNil)
+	c.Assert(svc.GetFnInvoked, qt.IsTrue)
+	c.Assert(svc.UpdateSettingsFnInvoked, qt.IsTrue)
+}
+
+func TestKeyspace_UpdateSettingsCmd_Storage(t *testing.T) {
+	c := qt.New(t)
+
+	var buf bytes.Buffer
+	format := printer.JSON
+
+	p := printer.NewPrinter(&format)
+	p.SetResourceOutput(&buf)
+
+	org := "planetscale"
+	db := "planetscale"
+	branch := "main"
+	keyspace := "sharded"
+
+	ts := time.Now()
+
+	updatedKs := &ps.Keyspace{
+		ID:        "ks1",
+		Name:      keyspace,
+		CreatedAt: ts,
+		UpdatedAt: ts,
+		Storage: &ps.KeyspaceStorage{
+			StorageBytes:        107374182400,
+			MaxStorageBytes:     4398046511104,
+			DiskScalingStrategy: "grow",
+		},
+	}
+
+	svc := &mock.KeyspacesService{
+		GetFn: func(ctx context.Context, req *ps.GetKeyspaceRequest) (*ps.Keyspace, error) {
+			return &ps.Keyspace{ID: "ks1", Name: keyspace}, nil
+		},
+		UpdateSettingsFn: func(ctx context.Context, req *ps.UpdateKeyspaceSettingsRequest) (*ps.Keyspace, error) {
+			c.Assert(req.Storage, qt.Not(qt.IsNil))
+			c.Assert(req.Storage.DiskScalingStrategy, qt.Not(qt.IsNil))
+			c.Assert(*req.Storage.DiskScalingStrategy, qt.Equals, "grow")
+			c.Assert(req.Storage.MaxStorageBytes, qt.Not(qt.IsNil))
+			c.Assert(*req.Storage.MaxStorageBytes, qt.Equals, int64(4398046511104))
+			c.Assert(req.Storage.StorageBytes, qt.IsNil)
+			c.Assert(req.ReplicationDurabilityConstraints, qt.IsNil)
+			c.Assert(req.VReplicationFlags, qt.IsNil)
+			c.Assert(req.Throttler, qt.IsNil)
+			c.Assert(req.MaxRollout, qt.IsNil)
+
+			return updatedKs, nil
+		},
+	}
+
+	ch := &cmdutil.Helper{
+		Printer: p,
+		Config: &config.Config{
+			Organization: org,
+		},
+		Client: func() (*ps.Client, error) {
+			return &ps.Client{
+				Keyspaces: svc,
+			}, nil
+		},
+	}
+
+	cmd := UpdateSettingsCmd(ch)
+	cmd.SetArgs([]string{db, branch, keyspace, "--disk-scaling-strategy=grow", "--max-storage=4398046511104"})
+	err := cmd.Execute()
+	c.Assert(err, qt.IsNil)
+	c.Assert(svc.GetFnInvoked, qt.IsFalse)
+	c.Assert(svc.UpdateSettingsFnInvoked, qt.IsTrue)
+	c.Assert(buf.String(), qt.JSONEquals, updatedKs)
+}
+
+func TestKeyspace_UpdateSettingsCmd_MaxStorageAcceptsHumanReadableSize(t *testing.T) {
+	c := qt.New(t)
+
+	var buf bytes.Buffer
+	format := printer.JSON
+
+	p := printer.NewPrinter(&format)
+	p.SetResourceOutput(&buf)
+
+	tests := []struct {
+		arg   string
+		bytes int64
+	}{
+		{arg: "200GiB", bytes: 214748364800},
+		{arg: "1TiB", bytes: 1099511627776},
+		{arg: "1.5 TiB", bytes: 1649267441664},
+		{arg: "107374182400", bytes: 107374182400},
+		// Plain integers are parsed exactly, including above 2^53 where a
+		// float64 would round.
+		{arg: "9007199254740993", bytes: 9007199254740993},
+	}
+
+	for _, tt := range tests {
+		svc := &mock.KeyspacesService{
+			UpdateSettingsFn: func(ctx context.Context, req *ps.UpdateKeyspaceSettingsRequest) (*ps.Keyspace, error) {
+				c.Assert(req.Storage, qt.Not(qt.IsNil))
+				c.Assert(req.Storage.MaxStorageBytes, qt.Not(qt.IsNil))
+				c.Assert(*req.Storage.MaxStorageBytes, qt.Equals, tt.bytes)
+
+				return &ps.Keyspace{ID: "ks1", Name: "sharded"}, nil
+			},
+		}
+
+		ch := &cmdutil.Helper{
+			Printer: p,
+			Config:  &config.Config{Organization: "planetscale"},
+			Client: func() (*ps.Client, error) {
+				return &ps.Client{Keyspaces: svc}, nil
+			},
+		}
+
+		cmd := UpdateSettingsCmd(ch)
+		cmd.SetArgs([]string{"planetscale", "main", "sharded", "--max-storage=" + tt.arg})
+		err := cmd.Execute()
+		c.Assert(err, qt.IsNil)
+		c.Assert(svc.UpdateSettingsFnInvoked, qt.IsTrue)
+	}
+}
+
+func TestKeyspace_UpdateSettingsCmd_StorageAcceptsHumanReadableSize(t *testing.T) {
+	c := qt.New(t)
+
+	var buf bytes.Buffer
+	format := printer.JSON
+
+	p := printer.NewPrinter(&format)
+	p.SetResourceOutput(&buf)
+
+	tests := []struct {
+		arg   string
+		bytes int64
+	}{
+		{arg: "200GiB", bytes: 214748364800},
+		{arg: "10TiB", bytes: 10995116277760},
+		{arg: "1.5 TiB", bytes: 1649267441664},
+		{arg: "214748364800", bytes: 214748364800},
+	}
+
+	for _, tt := range tests {
+		svc := &mock.KeyspacesService{
+			UpdateSettingsFn: func(ctx context.Context, req *ps.UpdateKeyspaceSettingsRequest) (*ps.Keyspace, error) {
+				c.Assert(req.Storage, qt.Not(qt.IsNil))
+				c.Assert(req.Storage.StorageBytes, qt.Not(qt.IsNil))
+				c.Assert(*req.Storage.StorageBytes, qt.Equals, tt.bytes)
+
+				return &ps.Keyspace{ID: "ks1", Name: "sharded"}, nil
+			},
+		}
+
+		ch := &cmdutil.Helper{
+			Printer: p,
+			Config:  &config.Config{Organization: "planetscale"},
+			Client: func() (*ps.Client, error) {
+				return &ps.Client{Keyspaces: svc}, nil
+			},
+		}
+
+		cmd := UpdateSettingsCmd(ch)
+		cmd.SetArgs([]string{"planetscale", "main", "sharded", "--disk-scaling-strategy=shrink", "--storage=" + tt.arg})
+		err := cmd.Execute()
+		c.Assert(err, qt.IsNil)
+		c.Assert(svc.UpdateSettingsFnInvoked, qt.IsTrue)
+	}
+}
+
+func TestKeyspace_UpdateSettingsCmd_ShrinkStorage(t *testing.T) {
+	c := qt.New(t)
+
+	var buf bytes.Buffer
+	format := printer.JSON
+
+	p := printer.NewPrinter(&format)
+	p.SetResourceOutput(&buf)
+
+	org := "planetscale"
+	db := "planetscale"
+	branch := "main"
+	keyspace := "sharded"
+
+	updatedKs := &ps.Keyspace{
+		ID:   "ks1",
+		Name: keyspace,
+		Storage: &ps.KeyspaceStorage{
+			StorageBytes:        214748364800,
+			DiskScalingStrategy: "shrink",
+		},
+	}
+
+	svc := &mock.KeyspacesService{
+		GetFn: func(ctx context.Context, req *ps.GetKeyspaceRequest) (*ps.Keyspace, error) {
+			return &ps.Keyspace{ID: "ks1", Name: keyspace}, nil
+		},
+		UpdateSettingsFn: func(ctx context.Context, req *ps.UpdateKeyspaceSettingsRequest) (*ps.Keyspace, error) {
+			c.Assert(req.Storage, qt.Not(qt.IsNil))
+			c.Assert(*req.Storage.DiskScalingStrategy, qt.Equals, "shrink")
+			c.Assert(req.Storage.StorageBytes, qt.Not(qt.IsNil))
+			c.Assert(*req.Storage.StorageBytes, qt.Equals, int64(214748364800))
+			c.Assert(req.Storage.MaxStorageBytes, qt.IsNil)
+
+			return updatedKs, nil
+		},
+	}
+
+	ch := &cmdutil.Helper{
+		Printer: p,
+		Config: &config.Config{
+			Organization: org,
+		},
+		Client: func() (*ps.Client, error) {
+			return &ps.Client{
+				Keyspaces: svc,
+			}, nil
+		},
+	}
+
+	cmd := UpdateSettingsCmd(ch)
+	cmd.SetArgs([]string{db, branch, keyspace, "--disk-scaling-strategy=shrink", "--storage=214748364800"})
+	err := cmd.Execute()
+	c.Assert(err, qt.IsNil)
+	c.Assert(svc.GetFnInvoked, qt.IsFalse)
+	c.Assert(svc.UpdateSettingsFnInvoked, qt.IsTrue)
+	c.Assert(buf.String(), qt.JSONEquals, updatedKs)
+}
+
+func TestKeyspace_UpdateSettingsCmd_DisableDiskScaling(t *testing.T) {
+	c := qt.New(t)
+
+	var buf bytes.Buffer
+	format := printer.JSON
+
+	p := printer.NewPrinter(&format)
+	p.SetResourceOutput(&buf)
+
+	org := "planetscale"
+	db := "planetscale"
+	branch := "main"
+	keyspace := "sharded"
+
+	svc := &mock.KeyspacesService{
+		GetFn: func(ctx context.Context, req *ps.GetKeyspaceRequest) (*ps.Keyspace, error) {
+			return &ps.Keyspace{ID: "ks1", Name: keyspace}, nil
+		},
+		UpdateSettingsFn: func(ctx context.Context, req *ps.UpdateKeyspaceSettingsRequest) (*ps.Keyspace, error) {
+			c.Assert(req.Storage, qt.Not(qt.IsNil))
+			c.Assert(*req.Storage.DiskScalingStrategy, qt.Equals, "disable")
+			c.Assert(req.Storage.MaxStorageBytes, qt.IsNil)
+			c.Assert(req.Storage.StorageBytes, qt.IsNil)
+
+			return &ps.Keyspace{
+				ID:   "ks1",
+				Name: keyspace,
+				Storage: &ps.KeyspaceStorage{
+					DiskScalingStrategy: "disable",
+				},
+			}, nil
+		},
+	}
+
+	ch := &cmdutil.Helper{
+		Printer: p,
+		Config: &config.Config{
+			Organization: org,
+		},
+		Client: func() (*ps.Client, error) {
+			return &ps.Client{
+				Keyspaces: svc,
+			}, nil
+		},
+	}
+
+	cmd := UpdateSettingsCmd(ch)
+	cmd.SetArgs([]string{db, branch, keyspace, "--disk-scaling-strategy=disable"})
+	err := cmd.Execute()
+	c.Assert(err, qt.IsNil)
+	c.Assert(svc.GetFnInvoked, qt.IsFalse)
+	c.Assert(svc.UpdateSettingsFnInvoked, qt.IsTrue)
+}
+
+func TestKeyspace_UpdateSettingsCmd_RejectsInvalidDiskScalingStrategy(t *testing.T) {
+	c := qt.New(t)
+
+	var buf bytes.Buffer
+	format := printer.JSON
+
+	p := printer.NewPrinter(&format)
+	p.SetResourceOutput(&buf)
+
+	svc := &mock.KeyspacesService{
+		GetFn: func(ctx context.Context, req *ps.GetKeyspaceRequest) (*ps.Keyspace, error) {
+			return &ps.Keyspace{ID: "ks1", Name: "sharded"}, nil
+		},
+	}
+
+	ch := &cmdutil.Helper{
+		Printer: p,
+		Config:  &config.Config{Organization: "planetscale"},
+		Client: func() (*ps.Client, error) {
+			return &ps.Client{Keyspaces: svc}, nil
+		},
+	}
+
+	cmd := UpdateSettingsCmd(ch)
+	cmd.SetArgs([]string{"planetscale", "main", "sharded", "--disk-scaling-strategy=nonsense"})
+	err := cmd.Execute()
+	c.Assert(err, qt.ErrorMatches, `invalid --disk-scaling-strategy "nonsense", must be one of: grow, disable, shrink`)
+	c.Assert(svc.GetFnInvoked, qt.IsFalse)
+	c.Assert(svc.UpdateSettingsFnInvoked, qt.IsFalse)
+}
+
+func TestKeyspace_UpdateSettingsCmd_StorageWithoutStrategy(t *testing.T) {
+	c := qt.New(t)
+
+	var buf bytes.Buffer
+	format := printer.JSON
+
+	p := printer.NewPrinter(&format)
+	p.SetResourceOutput(&buf)
+
+	svc := &mock.KeyspacesService{
+		GetFn: func(ctx context.Context, req *ps.GetKeyspaceRequest) (*ps.Keyspace, error) {
+			return &ps.Keyspace{ID: "ks1", Name: "sharded"}, nil
+		},
+		UpdateSettingsFn: func(ctx context.Context, req *ps.UpdateKeyspaceSettingsRequest) (*ps.Keyspace, error) {
+			c.Assert(req.Storage, qt.Not(qt.IsNil))
+			c.Assert(req.Storage.DiskScalingStrategy, qt.IsNil)
+			c.Assert(req.Storage.MaxStorageBytes, qt.IsNil)
+			c.Assert(req.Storage.StorageBytes, qt.Not(qt.IsNil))
+			c.Assert(*req.Storage.StorageBytes, qt.Equals, int64(214748364800))
+
+			return &ps.Keyspace{
+				ID:   "ks1",
+				Name: "sharded",
+				Storage: &ps.KeyspaceStorage{
+					StorageBytes:        214748364800,
+					DiskScalingStrategy: "shrink",
+				},
+			}, nil
+		},
+	}
+
+	ch := &cmdutil.Helper{
+		Printer: p,
+		Config:  &config.Config{Organization: "planetscale"},
+		Client: func() (*ps.Client, error) {
+			return &ps.Client{Keyspaces: svc}, nil
+		},
+	}
+
+	cmd := UpdateSettingsCmd(ch)
+	cmd.SetArgs([]string{"planetscale", "main", "sharded", "--storage=214748364800"})
+	err := cmd.Execute()
+	c.Assert(err, qt.IsNil)
+	c.Assert(svc.GetFnInvoked, qt.IsFalse)
+	c.Assert(svc.UpdateSettingsFnInvoked, qt.IsTrue)
+}
+
+func TestKeyspace_UpdateSettingsCmd_RejectsInvalidStorageSizes(t *testing.T) {
+	c := qt.New(t)
+
+	var buf bytes.Buffer
+	format := printer.JSON
+
+	p := printer.NewPrinter(&format)
+	p.SetResourceOutput(&buf)
+
+	tests := []struct {
+		args []string
+		err  string
+	}{
+		{
+			args: []string{"--disk-scaling-strategy=shrink", "--storage=53687091201"},
+			err:  "--storage must be a multiple of 1 GiB",
+		},
+		{
+			args: []string{"--disk-scaling-strategy=shrink", "--storage=0"},
+			err:  "--storage must be greater than 0",
+		},
+		{
+			args: []string{"--disk-scaling-strategy=shrink", "--storage=lots"},
+			err:  `invalid --storage "lots": must be a size in bytes or with a unit, such as 200GiB`,
+		},
+		{
+			// Decimal units are not GiB-aligned.
+			args: []string{"--disk-scaling-strategy=shrink", "--storage=10TB"},
+			err:  "--storage must be a multiple of 1 GiB",
+		},
+		{
+			args: []string{"--disk-scaling-strategy=shrink", "--storage=-1"},
+			err:  "--storage must be greater than 0",
+		},
+		{
+			args: []string{"--max-storage=0"},
+			err:  "--max-storage must be greater than 0",
+		},
+		{
+			args: []string{"--max-storage=-1073741824"},
+			err:  "--max-storage must be greater than 0",
+		},
+		{
+			args: []string{"--max-storage=9EiB"},
+			err:  `invalid --max-storage "9EiB": value is too large`,
+		},
+		{
+			args: []string{"--max-storage=lots"},
+			err:  `invalid --max-storage "lots": must be a size in bytes or with a unit, such as 200GiB`,
+		},
+	}
+
+	for _, tt := range tests {
+		svc := &mock.KeyspacesService{
+			GetFn: func(ctx context.Context, req *ps.GetKeyspaceRequest) (*ps.Keyspace, error) {
+				return &ps.Keyspace{ID: "ks1", Name: "sharded"}, nil
+			},
+		}
+
+		ch := &cmdutil.Helper{
+			Printer: p,
+			Config:  &config.Config{Organization: "planetscale"},
+			Client: func() (*ps.Client, error) {
+				return &ps.Client{Keyspaces: svc}, nil
+			},
+		}
+
+		cmd := UpdateSettingsCmd(ch)
+		cmd.SetArgs(append([]string{"planetscale", "main", "sharded"}, tt.args...))
+		err := cmd.Execute()
+		c.Assert(err, qt.ErrorMatches, tt.err)
+		c.Assert(svc.GetFnInvoked, qt.IsFalse)
+		c.Assert(svc.UpdateSettingsFnInvoked, qt.IsFalse)
+	}
+}
+
+func TestKeyspace_UpdateSettingsCmd_StorageAndThrottlerSkipGet(t *testing.T) {
+	c := qt.New(t)
+
+	var buf bytes.Buffer
+	format := printer.JSON
+
+	p := printer.NewPrinter(&format)
+	p.SetResourceOutput(&buf)
+
+	svc := &mock.KeyspacesService{
+		GetFn: func(ctx context.Context, req *ps.GetKeyspaceRequest) (*ps.Keyspace, error) {
+			return &ps.Keyspace{ID: "ks1", Name: "sharded"}, nil
+		},
+		UpdateSettingsFn: func(ctx context.Context, req *ps.UpdateKeyspaceSettingsRequest) (*ps.Keyspace, error) {
+			c.Assert(req.Storage, qt.Not(qt.IsNil))
+			c.Assert(*req.Storage.DiskScalingStrategy, qt.Equals, "grow")
+			c.Assert(req.Throttler, qt.Not(qt.IsNil))
+			c.Assert(*req.Throttler.Enabled, qt.IsFalse)
+			c.Assert(req.VReplicationFlags, qt.IsNil)
+
+			return &ps.Keyspace{ID: "ks1", Name: "sharded"}, nil
+		},
+	}
+
+	ch := &cmdutil.Helper{
+		Printer: p,
+		Config:  &config.Config{Organization: "planetscale"},
+		Client: func() (*ps.Client, error) {
+			return &ps.Client{Keyspaces: svc}, nil
+		},
+	}
+
+	cmd := UpdateSettingsCmd(ch)
+	cmd.SetArgs([]string{"planetscale", "main", "sharded", "--disk-scaling-strategy=grow", "--throttler-enabled=false"})
+	err := cmd.Execute()
+	c.Assert(err, qt.IsNil)
+	c.Assert(svc.GetFnInvoked, qt.IsFalse)
+	c.Assert(svc.UpdateSettingsFnInvoked, qt.IsTrue)
+}
+
+func TestKeyspace_UpdateSettingsCmd_OmittedStorageIsNotSent(t *testing.T) {
+	c := qt.New(t)
+
+	var buf bytes.Buffer
+	format := printer.JSON
+
+	p := printer.NewPrinter(&format)
+	p.SetResourceOutput(&buf)
+
+	svc := &mock.KeyspacesService{
+		GetFn: func(ctx context.Context, req *ps.GetKeyspaceRequest) (*ps.Keyspace, error) {
+			return &ps.Keyspace{ID: "ks1", Name: "sharded"}, nil
+		},
+		UpdateSettingsFn: func(ctx context.Context, req *ps.UpdateKeyspaceSettingsRequest) (*ps.Keyspace, error) {
+			c.Assert(req.Storage, qt.IsNil)
+
+			return &ps.Keyspace{ID: "ks1", Name: "sharded"}, nil
+		},
+	}
+
+	ch := &cmdutil.Helper{
+		Printer: p,
+		Config:  &config.Config{Organization: "planetscale"},
+		Client: func() (*ps.Client, error) {
+			return &ps.Client{Keyspaces: svc}, nil
+		},
+	}
+
+	cmd := UpdateSettingsCmd(ch)
+	cmd.SetArgs([]string{"planetscale", "main", "sharded", "--max-rollout=4"})
+	err := cmd.Execute()
+	c.Assert(err, qt.IsNil)
+	c.Assert(svc.UpdateSettingsFnInvoked, qt.IsTrue)
+}
+
+func TestKeyspace_UpdateSettingsCmd_NoFlagsMakesNoRequests(t *testing.T) {
+	c := qt.New(t)
+
+	var buf bytes.Buffer
+	format := printer.JSON
+	p := printer.NewPrinter(&format)
+	p.SetResourceOutput(&buf)
+
+	svc := &mock.KeyspacesService{
+		GetFn: func(ctx context.Context, req *ps.GetKeyspaceRequest) (*ps.Keyspace, error) {
+			return &ps.Keyspace{ID: "ks1", Name: "sharded"}, nil
+		},
+	}
+
+	ch := &cmdutil.Helper{
+		Printer: p,
+		Config:  &config.Config{Organization: "planetscale"},
+		Client: func() (*ps.Client, error) {
+			return &ps.Client{Keyspaces: svc}, nil
+		},
+	}
+
+	cmd := UpdateSettingsCmd(ch)
+	cmd.SetArgs([]string{"planetscale", "main", "sharded"})
+	c.Assert(cmd.Execute(), qt.IsNil)
+	c.Assert(svc.GetFnInvoked, qt.IsFalse)
+	c.Assert(svc.UpdateSettingsFnInvoked, qt.IsFalse)
 }
 
 func TestKeyspace_ConstraintsToStrategy(t *testing.T) {
@@ -664,7 +1722,7 @@ func TestKeyspace_UpdateSettingsCmd_ErrorNotFound(t *testing.T) {
 	}
 
 	cmd := UpdateSettingsCmd(ch)
-	cmd.SetArgs([]string{db, branch, keyspace})
+	cmd.SetArgs([]string{db, branch, keyspace, "--vreplication-batch-replication-events=true"})
 	err := cmd.Execute()
 	c.Assert(err, qt.Not(qt.IsNil)) // Just check that there is an error
 	c.Assert(svc.GetFnInvoked, qt.IsTrue)

@@ -21,11 +21,18 @@ func IPRestrictionCreateCmd(ch *cmdutil.Helper) *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "create <database>",
 		Short: "Create an IP restriction entry",
-		Long: `Create an IP restriction entry for a PostgreSQL database.
+		Long: `Create an IP restriction allowlist rule for a PostgreSQL database.
 
 At least one IPv4 CIDR is required (e.g. 192.168.1.0/24 or 203.0.113.10/32).
-Omit --schema / --role (or leave them empty) to apply the restriction to all
-schemas and roles.`,
+Rules are an allowlist and apply to all branches of the database (including
+branches created later); they cannot be scoped to a single branch. Once any
+rule exists, every connection must match at least one rule.
+
+Scoping a rule with --role allows that role from the given CIDRs and does not
+allow other roles to connect unless another rule matches them. --schema matches
+the PostgreSQL logical database name in the connection startup packet (not a
+schema within a database). Omit --schema or --role to allow all databases or
+roles.`,
 		Args: cmdutil.RequiredArgs("database"),
 		ValidArgsFunction: func(cmd *cobra.Command, args []string, toComplete string) ([]string, cobra.ShellCompDirective) {
 			return cmdutil.DatabaseCompletionFunc(ch, cmd, args, toComplete)
@@ -72,8 +79,8 @@ schemas and roles.`,
 	}
 
 	cmd.Flags().StringSliceVar(&flags.cidrs, "cidrs", nil, "IPv4 CIDR ranges to allow (required, repeatable or comma-separated)")
-	cmd.Flags().StringVar(&flags.schema, "schema", "", "Postgres schema to restrict (omit for all schemas)")
-	cmd.Flags().StringVar(&flags.role, "role", "", "Postgres role to restrict (omit for all roles)")
+	cmd.Flags().StringVar(&flags.schema, "schema", "", "PostgreSQL logical database name to allow (matches the connection database, not a schema; omit for all databases)")
+	cmd.Flags().StringVar(&flags.role, "role", "", "PostgreSQL role to allow (omit for all roles)")
 	cmd.Flags().StringVar(&flags.description, "description", "", "Optional description for the IP restriction entry")
 
 	cmd.MarkFlagRequired("cidrs") // nolint:errcheck

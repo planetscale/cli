@@ -33,6 +33,22 @@ type postgresBranchesResponse struct {
 	Branches []*PostgresBranch `json:"data"`
 }
 
+// ConfigurationProfileSize sizes one Neki configuration profile during a backup restore.
+// Omitted profiles inherit the source size and replica count.
+type ConfigurationProfileSize struct {
+	Name        string `json:"name"`
+	ClusterSize string `json:"cluster_size,omitempty"`
+	Replicas    *int   `json:"replicas,omitempty"`
+}
+
+// RouterSize sizes one Neki router during a backup restore.
+// Omitted routers inherit the source size and replica count.
+type RouterSize struct {
+	Name            string `json:"name"`
+	RouterSize      string `json:"router_size,omitempty"`
+	ReplicasPerCell *int   `json:"replicas_per_cell,omitempty"`
+}
+
 // CreatePostgresBranchRequest encapsulates the request to create a Postgres branch.
 type CreatePostgresBranchRequest struct {
 	Organization string         `json:"-"`
@@ -44,8 +60,13 @@ type CreatePostgresBranchRequest struct {
 	RestorePoint string         `json:"restore_point,omitempty"`
 	ClusterName  string         `json:"cluster_name,omitempty"`
 	MajorVersion string         `json:"major_version,omitempty"`
+	MinorVersion string         `json:"minor_version,omitempty"`
 	Replicas     *int           `json:"replicas,omitempty"`
 	Storage      *StorageConfig `json:"storage,omitempty"`
+
+	// ConfigurationProfileSizes and RouterSizes apply to Neki backup restores only.
+	ConfigurationProfileSizes []ConfigurationProfileSize `json:"configuration_profile_sizes,omitempty"`
+	RouterSizes               []RouterSize               `json:"router_sizes,omitempty"`
 }
 
 // ListPostgresBranchesRequest encapsulates the request to list Postgres branches for a database.
@@ -97,6 +118,9 @@ type ResizePostgresBranchRequest struct {
 	// e.g. {"pgconf": {"max_connections": "200"}}. Use the values returned by
 	// ListParameters. Nil leaves parameters unchanged.
 	Parameters map[string]map[string]string `json:"parameters,omitempty"`
+	// Extensions replaces the set of enabled extensions. Nil leaves them
+	// unchanged.
+	Extensions *[]string `json:"extensions,omitempty"`
 }
 
 // PostgresBranchClusterResizeRequest represents an asynchronous Postgres branch
@@ -176,26 +200,26 @@ type ListPostgresParametersRequest struct {
 	// Extension filters parameters by whether they configure an extension.
 	// Nil returns both.
 	Extension *bool
-	// Internal filters parameters by whether they are internal (immutable).
+	// Internal filters parameters by whether they are internal and cannot be changed.
 	// Nil returns both.
 	Internal *bool
 }
 
 // PostgresParameter represents a configuration parameter of a Postgres branch.
 type PostgresParameter struct {
-	ID            string `json:"id"`
-	Name          string `json:"name"`
-	DisplayName   string `json:"display_name"`
-	Namespace     string `json:"namespace"`
-	Category      string `json:"category"`
-	Description   string `json:"description"`
-	Extension     bool   `json:"extension"`
-	Immutable     bool   `json:"immutable"`
-	ParameterType string `json:"parameter_type"`
-	DefaultValue  any    `json:"default_value"`
-	Value         any    `json:"value"`
-	Required      bool   `json:"required"`
-	Restart       bool   `json:"restart"`
+	ID             string  `json:"id"`
+	Name           string  `json:"name"`
+	DisplayName    string  `json:"display_name"`
+	Namespace      string  `json:"namespace"`
+	Category       string  `json:"category"`
+	Description    string  `json:"description"`
+	ParameterType  string  `json:"parameter_type"`
+	DefaultValue   any     `json:"default_value"`
+	Value          any     `json:"value"`
+	Required       bool    `json:"required"`
+	Restart        bool    `json:"restart"`
+	Internal       bool    `json:"internal"`
+	RequiresUpdate *string `json:"requires_update"`
 
 	// Min, Max, and Step are numbers for plain numeric parameters but strings
 	// for byte- and time-typed ones (e.g. "8kB", "10s").
@@ -221,15 +245,21 @@ type ListPostgresExtensionsRequest struct {
 // PostgresExtension is an extension defined on the branch's cluster image.
 // This is the catalog of what the image can load, not CREATE EXTENSION state.
 type PostgresExtension struct {
-	Type              string               `json:"type"`
-	Name              string               `json:"name"`
-	Description       string               `json:"description"`
-	Internal          bool                 `json:"internal"`
-	Loader            string               `json:"loader"`
-	URL               string               `json:"url"`
-	Available         bool                 `json:"available"`
-	UnavailableReason string               `json:"unavailable_reason"`
-	Parameters        []*PostgresParameter `json:"parameters"`
+	Type         string                         `json:"type"`
+	Name         string                         `json:"name"`
+	Description  string                         `json:"description"`
+	Internal     bool                           `json:"internal"`
+	URL          string                         `json:"url"`
+	Enabled      *bool                          `json:"enabled,omitempty"`
+	CanEnable    bool                           `json:"can_enable"`
+	Requirements *PostgresExtensionRequirements `json:"requirements"`
+	Parameters   []*PostgresParameter           `json:"parameters"`
+}
+
+// PostgresExtensionRequirements describes what an extension needs before it
+// can be enabled.
+type PostgresExtensionRequirements struct {
+	PostgresImageVersion *string `json:"postgres_image_version"`
 }
 
 // PostgresBranchSchemaRequest encapsulates the request to get the schema of a Postgres branch.

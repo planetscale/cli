@@ -76,7 +76,7 @@ To change parameters, use 'pscale branch resize <database> <branch> --parameters
 	registerFlags := func(cmd *cobra.Command) {
 		cmd.Flags().StringVar(&flags.namespace, "namespace", "", "Only show parameters in this namespace (e.g. pgconf, pgbouncer, patroni).")
 		cmd.Flags().BoolVar(&flags.extension, "extension", false, "Only show parameters that configure an extension (--extension=false hides them).")
-		cmd.Flags().BoolVar(&flags.internal, "internal", false, "Only show internal (immutable) parameters (--internal=false hides them).")
+		cmd.Flags().BoolVar(&flags.internal, "internal", false, "Only show internal parameters, which cannot be changed (--internal=false hides them).")
 	}
 
 	// The bare 'parameters <database> <branch>' invocation is an alias for
@@ -105,13 +105,14 @@ To change parameters, use 'pscale branch resize <database> <branch> --parameters
 }
 
 type postgresParameter struct {
-	Namespace string `header:"namespace" json:"namespace"`
-	Name      string `header:"name" json:"name"`
-	Value     string `header:"value" json:"value"`
-	Default   string `header:"default" json:"default_value"`
-	Type      string `header:"type" json:"parameter_type"`
-	Restart   bool   `header:"restart" json:"restart"`
-	Immutable bool   `header:"immutable" json:"immutable"`
+	Namespace      string `header:"namespace" json:"namespace"`
+	Name           string `header:"name" json:"name"`
+	Value          string `header:"value" json:"value"`
+	Default        string `header:"default" json:"default_value"`
+	Type           string `header:"type" json:"parameter_type"`
+	Restart        bool   `header:"restart" json:"restart"`
+	Internal       bool   `header:"internal" json:"internal"`
+	RequiresUpdate bool   `header:"requires update" json:"requires_update"`
 
 	orig *ps.PostgresParameter
 }
@@ -120,14 +121,15 @@ func toPostgresParameters(parameters []*ps.PostgresParameter) []*postgresParamet
 	out := make([]*postgresParameter, 0, len(parameters))
 	for _, param := range parameters {
 		out = append(out, &postgresParameter{
-			Namespace: param.Namespace,
-			Name:      param.Name,
-			Value:     formatParameterValue(param.Value),
-			Default:   formatParameterValue(param.DefaultValue),
-			Type:      param.ParameterType,
-			Restart:   param.Restart,
-			Immutable: param.Immutable,
-			orig:      param,
+			Namespace:      param.Namespace,
+			Name:           param.Name,
+			Value:          formatParameterValue(param.Value),
+			Default:        formatParameterValue(param.DefaultValue),
+			Type:           param.ParameterType,
+			Restart:        param.Restart,
+			Internal:       param.Internal,
+			RequiresUpdate: param.RequiresUpdate != nil,
+			orig:           param,
 		})
 	}
 	return out

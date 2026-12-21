@@ -21,7 +21,7 @@ var queryPatternsPollInterval = 2 * time.Second
 func QueryPatternsCmd(ch *cmdutil.Helper) *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "query-patterns <command>",
-		Short: "List, show, delete, and download query pattern reports for a branch",
+		Short: "List, show, delete, and download query pattern reports for a MySQL branch",
 	}
 
 	cmd.AddCommand(ListQueryPatternsCmd(ch))
@@ -48,7 +48,7 @@ func DownloadQueryPatternsCmd(ch *cmdutil.Helper) *cobra.Command {
 
 	cmd := &cobra.Command{
 		Use:   "download <database> <branch>",
-		Short: "Download a CSV report of the query patterns for a branch",
+		Short: "Download a CSV report of the query patterns for a MySQL branch",
 		Args:  cmdutil.RequiredArgs("database", "branch"),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			ctx := cmd.Context()
@@ -313,8 +313,8 @@ type queryPatternsReport struct {
 	ID         string `header:"id" json:"id"`
 	State      string `header:"state" json:"state"`
 	Actor      string `header:"actor" json:"actor"`
-	CreatedAt  int64  `header:"created_at,timestamp(ms|utc|human)" json:"created_at"`
-	FinishedAt *int64 `header:"finished_at,timestamp(ms|utc|human)" json:"finished_at"`
+	CreatedAt  int64  `header:"created_at,timestamp(ms|utc|RFC3339)" json:"created_at"`
+	FinishedAt *int64 `header:"finished_at,timestamp(ms|utc|RFC3339)" json:"finished_at"`
 
 	orig *ps.QueryPatternsReport
 }

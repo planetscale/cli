@@ -564,7 +564,7 @@ func TestPostgresBranches_ListParameters(t *testing.T) {
 
 		w.WriteHeader(200)
 		// The parameters endpoint returns a bare array, not a {"data": [...]} envelope.
-		out := `[{"id":"param-1","name":"max_connections","display_name":"Max connections","namespace":"pgconf","parameter_type":"integer","default_value":"100","value":"200","restart":true,"immutable":false,"min":25,"max":5000}]`
+		out := `[{"id":"param-1","name":"max_connections","display_name":"Max connections","namespace":"pgconf","parameter_type":"integer","default_value":"100","value":"200","restart":true,"min":25,"max":5000}]`
 		_, err := w.Write([]byte(out))
 		c.Assert(err, qt.IsNil)
 	}))
@@ -595,7 +595,7 @@ func TestPostgresBranches_ListExtensions(t *testing.T) {
 		c.Assert(r.Method, qt.Equals, http.MethodGet)
 		c.Assert(r.URL.Path, qt.Equals, "/v1/organizations/my-org/databases/postgres-test-db/branches/postgres-test-branch/extensions")
 		w.WriteHeader(200)
-		out := `[{"type":"PostgresClusterExtension","name":"vector","description":"<p>vector</p>","internal":false,"loader":"shared_preload_libraries","url":"https://github.com/pgvector/pgvector","available":true,"unavailable_reason":"","parameters":[]}]`
+		out := `[{"type":"PostgresClusterExtension","name":"vector","description":"<p>vector</p>","internal":false,"url":"https://github.com/pgvector/pgvector","enabled":true,"can_enable":true,"requirements":{"postgres_image_version":null},"parameters":[]},{"type":"PostgresClusterExtension","name":"hstore","can_enable":false,"parameters":[]}]`
 		_, err := w.Write([]byte(out))
 		c.Assert(err, qt.IsNil)
 	}))
@@ -610,11 +610,15 @@ func TestPostgresBranches_ListExtensions(t *testing.T) {
 	})
 
 	c.Assert(err, qt.IsNil)
-	c.Assert(extensions, qt.HasLen, 1)
+	c.Assert(extensions, qt.HasLen, 2)
 	c.Assert(extensions[0].Name, qt.Equals, "vector")
-	c.Assert(extensions[0].Loader, qt.Equals, "shared_preload_libraries")
-	c.Assert(extensions[0].Available, qt.IsTrue)
+	c.Assert(extensions[0].Enabled, qt.IsNotNil)
+	c.Assert(*extensions[0].Enabled, qt.IsTrue)
+	c.Assert(extensions[0].CanEnable, qt.IsTrue)
+	c.Assert(extensions[0].Requirements.PostgresImageVersion, qt.IsNil)
 	c.Assert(extensions[0].URL, qt.Equals, "https://github.com/pgvector/pgvector")
+	c.Assert(extensions[1].Name, qt.Equals, "hstore")
+	c.Assert(extensions[1].Enabled, qt.IsNil)
 }
 
 func TestPostgresBranches_ListParametersWithFilters(t *testing.T) {
@@ -676,6 +680,72 @@ func TestPostgresBranches_ResizeParameterValidationError(t *testing.T) {
 	c.Assert(psErr.Code, qt.Equals, ErrInvalid)
 }
 
+func TestPostgresBranches_CreateWithNekiRestoreSizes(t *testing.T) {
+	c := qt.New(t)
+
+	replicas := 2
+	zeroReplicas := 0
+	replicasPerCell := 1
+
+	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(200)
+		c.Assert(r.Method, qt.Equals, http.MethodPost)
+
+		var body map[string]any
+		err := json.NewDecoder(r.Body).Decode(&body)
+		c.Assert(err, qt.IsNil)
+		c.Assert(body["backup_id"], qt.Equals, "bak_123")
+		c.Assert(body["cluster_name"], qt.Equals, nil)
+
+		profiles, ok := body["configuration_profile_sizes"].([]any)
+		c.Assert(ok, qt.IsTrue)
+		c.Assert(profiles, qt.HasLen, 2)
+		c.Assert(profiles[0], qt.DeepEquals, map[string]any{
+			"name":         "default",
+			"cluster_size": "PS_40",
+			"replicas":     float64(2),
+		})
+		c.Assert(profiles[1], qt.DeepEquals, map[string]any{
+			"name":     "analytics",
+			"replicas": float64(0),
+		})
+
+		routers, ok := body["router_sizes"].([]any)
+		c.Assert(ok, qt.IsTrue)
+		c.Assert(routers, qt.HasLen, 1)
+		c.Assert(routers[0], qt.DeepEquals, map[string]any{
+			"name":              "default",
+			"router_size":       "NKR_20",
+			"replicas_per_cell": float64(1),
+		})
+
+		out := `{"id":"postgres-test-branch","name":"postgres-test-branch","created_at":"2021-01-14T10:19:23.000Z","updated_at":"2021-01-14T10:19:23.000Z", "region": {"slug": "us-west", "display_name": "US West"}}`
+		_, err = w.Write([]byte(out))
+		c.Assert(err, qt.IsNil)
+	}))
+
+	client, err := NewClient(WithBaseURL(ts.URL))
+	c.Assert(err, qt.IsNil)
+
+	ctx := context.Background()
+	branch, err := client.PostgresBranches.Create(ctx, &CreatePostgresBranchRequest{
+		Organization: "my-org",
+		Database:     "postgres-test-db",
+		Name:         testPostgresBranch,
+		BackupID:     "bak_123",
+		ConfigurationProfileSizes: []ConfigurationProfileSize{
+			{Name: "default", ClusterSize: "PS_40", Replicas: &replicas},
+			{Name: "analytics", Replicas: &zeroReplicas},
+		},
+		RouterSizes: []RouterSize{
+			{Name: "default", RouterSize: "NKR_20", ReplicasPerCell: &replicasPerCell},
+		},
+	})
+
+	c.Assert(err, qt.IsNil)
+	c.Assert(branch.Name, qt.Equals, testPostgresBranch)
+}
+
 func TestPostgresBranches_CreateWithStorage(t *testing.T) {
 	c := qt.New(t)
 
@@ -691,6 +761,8 @@ func TestPostgresBranches_CreateWithStorage(t *testing.T) {
 		c.Assert(ok, qt.IsTrue, qt.Commentf("storage field should be a nested object"))
 		c.Assert(storage["minimum_storage_bytes"], qt.Equals, float64(10737418240))
 		c.Assert(storage["maximum_storage_bytes"], qt.Equals, float64(107374182400))
+		c.Assert(storage["storage_iops"], qt.Equals, float64(3000))
+		c.Assert(storage["storage_throughput_mibs"], qt.Equals, float64(125))
 
 		out := `{"id":"postgres-test-branch","name":"postgres-test-branch","created_at":"2021-01-14T10:19:23.000Z","updated_at":"2021-01-14T10:19:23.000Z", "region": {"slug": "us-west", "display_name": "US West"}}`
 		_, err = w.Write([]byte(out))
@@ -703,6 +775,8 @@ func TestPostgresBranches_CreateWithStorage(t *testing.T) {
 	ctx := context.Background()
 	minStorage := int64(10737418240)
 	maxStorage := int64(107374182400)
+	storageIOPS := int64(3000)
+	storageThroughput := int64(125)
 
 	branch, err := client.PostgresBranches.Create(ctx, &CreatePostgresBranchRequest{
 		Organization: "my-org",
@@ -711,8 +785,10 @@ func TestPostgresBranches_CreateWithStorage(t *testing.T) {
 		Name:         testPostgresBranch,
 		ParentBranch: "main",
 		Storage: &StorageConfig{
-			MinimumStorageBytes: &minStorage,
-			MaximumStorageBytes: &maxStorage,
+			MinimumStorageBytes:   &minStorage,
+			MaximumStorageBytes:   &maxStorage,
+			StorageIOPS:           &storageIOPS,
+			StorageThroughputMiBs: &storageThroughput,
 		},
 	})
 

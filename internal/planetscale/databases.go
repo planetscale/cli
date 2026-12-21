@@ -13,12 +13,15 @@ type DatabaseEngine string
 const (
 	DatabaseEngineMySQL    DatabaseEngine = "mysql"
 	DatabaseEnginePostgres DatabaseEngine = "postgresql"
+	DatabaseEngineNeki     DatabaseEngine = "neki"
 )
 
-// StorageConfig represents storage size configuration for a database or branch.
+// StorageConfig represents storage configuration for a database or branch.
 type StorageConfig struct {
-	MinimumStorageBytes *int64 `json:"minimum_storage_bytes,omitempty"`
-	MaximumStorageBytes *int64 `json:"maximum_storage_bytes,omitempty"`
+	MinimumStorageBytes   *int64 `json:"minimum_storage_bytes,omitempty"`
+	MaximumStorageBytes   *int64 `json:"maximum_storage_bytes,omitempty"`
+	StorageIOPS           *int64 `json:"storage_iops,omitempty"`
+	StorageThroughputMiBs *int64 `json:"storage_throughput_mibs,omitempty"`
 }
 
 // CreateDatabaseRequest encapsulates the request for creating a new database.
@@ -31,10 +34,12 @@ type CreateDatabaseRequest struct {
 	Kind                DatabaseEngine `json:"kind,omitempty"`
 	Replicas            *int           `json:"replicas,omitempty"`
 	MajorVersion        string         `json:"major_version,omitempty"`
+	MinorVersion        string         `json:"minor_version,omitempty"`
 	Storage             *StorageConfig `json:"storage,omitempty"`
 	CloudflareAccountID string         `json:"cloudflare_account_id,omitempty"`
 	CloudflareTimestamp string         `json:"cloudflare_timestamp,omitempty"`
 	CloudflareSignature string         `json:"cloudflare_signature,omitempty"`
+	EncryptionKeyID     string         `json:"encryption_key_id,omitempty"`
 }
 
 // DatabaseRequest encapsulates the request for getting a single database.
@@ -64,19 +69,20 @@ type DeleteDatabaseRequest struct {
 // UpdateDatabaseSettingsRequest encapsulates the request for updating
 // database settings.
 type UpdateDatabaseSettingsRequest struct {
-	Organization               string  `json:"-"`
-	Database                   string  `json:"-"`
-	NewName                    *string `json:"new_name,omitempty"`
-	AutomaticMigrations        *bool   `json:"automatic_migrations,omitempty"`
-	MigrationFramework         *string `json:"migration_framework,omitempty"`
-	MigrationTableName         *string `json:"migration_table_name,omitempty"`
-	RequireApprovalForDeploy   *bool   `json:"require_approval_for_deploy,omitempty"`
-	RestrictBranchRegion       *bool   `json:"restrict_branch_region,omitempty"`
-	AllowDataBranching         *bool   `json:"allow_data_branching,omitempty"`
-	AllowForeignKeyConstraints *bool   `json:"allow_foreign_key_constraints,omitempty"`
-	InsightsRawQueries         *bool   `json:"insights_raw_queries,omitempty"`
-	ProductionBranchWebConsole *bool   `json:"production_branch_web_console,omitempty"`
-	DefaultBranch              *string `json:"default_branch,omitempty"`
+	Organization                      string  `json:"-"`
+	Database                          string  `json:"-"`
+	NewName                           *string `json:"new_name,omitempty"`
+	AutomaticMigrations               *bool   `json:"automatic_migrations,omitempty"`
+	MigrationFramework                *string `json:"migration_framework,omitempty"`
+	MigrationTableName                *string `json:"migration_table_name,omitempty"`
+	RequireApprovalForDeploy          *bool   `json:"require_approval_for_deploy,omitempty"`
+	RestrictBranchRegion              *bool   `json:"restrict_branch_region,omitempty"`
+	AllowDataBranching                *bool   `json:"allow_data_branching,omitempty"`
+	AllowForeignKeyConstraints        *bool   `json:"allow_foreign_key_constraints,omitempty"`
+	InsightsRawQueries                *bool   `json:"insights_raw_queries,omitempty"`
+	ProductionBranchWebConsole        *bool   `json:"production_branch_web_console,omitempty"`
+	MultipleAdminsRequiredForDeletion *bool   `json:"multiple_admins_required_for_deletion,omitempty"`
+	DefaultBranch                     *string `json:"default_branch,omitempty"`
 }
 
 // GetDatabaseThrottlerRequest gets the database-level Vitess migration throttler.
@@ -152,25 +158,27 @@ const (
 
 // Database represents a PlanetScale database
 type Database struct {
-	Name                       string         `json:"name"`
-	Notes                      string         `json:"notes"`
-	Region                     Region         `json:"region"`
-	State                      DatabaseState  `json:"state"`
-	Kind                       DatabaseEngine `json:"kind"`
-	HtmlURL                    string         `json:"html_url"`
-	DefaultBranch              string         `json:"default_branch"`
-	RequireApprovalForDeploy   bool           `json:"require_approval_for_deploy"`
-	RestrictBranchRegion       bool           `json:"restrict_branch_region"`
-	AllowDataBranching         bool           `json:"allow_data_branching"`
-	ForeignKeysEnabled         bool           `json:"foreign_keys_enabled"`
-	AutomaticMigrations        *bool          `json:"automatic_migrations"`
-	InsightsRawQueries         bool           `json:"insights_raw_queries"`
-	InsightsEnabled            bool           `json:"insights_enabled"`
-	ProductionBranchWebConsole bool           `json:"production_branch_web_console"`
-	MigrationTableName         *string        `json:"migration_table_name"`
-	MigrationFramework         *string        `json:"migration_framework"`
-	CreatedAt                  time.Time      `json:"created_at"`
-	UpdatedAt                  time.Time      `json:"updated_at"`
+	Name                              string         `json:"name"`
+	Notes                             string         `json:"notes"`
+	Region                            Region         `json:"region"`
+	State                             DatabaseState  `json:"state"`
+	Kind                              DatabaseEngine `json:"kind"`
+	HtmlURL                           string         `json:"html_url"`
+	DefaultBranch                     string         `json:"default_branch"`
+	RequireApprovalForDeploy          bool           `json:"require_approval_for_deploy"`
+	RestrictBranchRegion              bool           `json:"restrict_branch_region"`
+	AllowDataBranching                bool           `json:"allow_data_branching"`
+	ForeignKeysEnabled                bool           `json:"foreign_keys_enabled"`
+	AutomaticMigrations               *bool          `json:"automatic_migrations"`
+	InsightsRawQueries                bool           `json:"insights_raw_queries"`
+	InsightsEnabled                   bool           `json:"insights_enabled"`
+	ProductionBranchWebConsole        bool           `json:"production_branch_web_console"`
+	MultipleAdminsRequiredForDeletion bool           `json:"multiple_admins_required_for_deletion"`
+	MigrationTableName                *string        `json:"migration_table_name"`
+	MigrationFramework                *string        `json:"migration_framework"`
+	EncryptionKeyID                   string         `json:"encryption_key_id,omitempty"`
+	CreatedAt                         time.Time      `json:"created_at"`
+	UpdatedAt                         time.Time      `json:"updated_at"`
 }
 
 // Database represents a list of PlanetScale databases

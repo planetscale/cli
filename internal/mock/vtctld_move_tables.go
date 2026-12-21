@@ -8,6 +8,9 @@ import (
 )
 
 type MoveTablesService struct {
+	ListFn        func(context.Context, *ps.MoveTablesListRequest) (*ps.MoveTablesListOperations, error)
+	ListFnInvoked bool
+
 	CreateFn        func(context.Context, *ps.MoveTablesCreateRequest) (*ps.VtctldOperationReference, error)
 	CreateFnInvoked bool
 
@@ -16,6 +19,12 @@ type MoveTablesService struct {
 
 	StatusFn        func(context.Context, *ps.MoveTablesStatusRequest) (json.RawMessage, error)
 	StatusFnInvoked bool
+
+	StartFn        func(context.Context, *ps.MoveTablesStartRequest) (json.RawMessage, error)
+	StartFnInvoked bool
+
+	StopFn        func(context.Context, *ps.MoveTablesStopRequest) (json.RawMessage, error)
+	StopFnInvoked bool
 
 	SwitchTrafficFn        func(context.Context, *ps.MoveTablesSwitchTrafficRequest) (*ps.VtctldOperationReference, error)
 	SwitchTrafficFnInvoked bool
@@ -28,6 +37,11 @@ type MoveTablesService struct {
 
 	CompleteFn        func(context.Context, *ps.MoveTablesCompleteRequest) (*ps.VtctldOperationReference, error)
 	CompleteFnInvoked bool
+}
+
+func (s *MoveTablesService) List(ctx context.Context, req *ps.MoveTablesListRequest) (*ps.MoveTablesListOperations, error) {
+	s.ListFnInvoked = true
+	return s.ListFn(ctx, req)
 }
 
 func (s *MoveTablesService) Create(ctx context.Context, req *ps.MoveTablesCreateRequest) (*ps.VtctldOperationReference, error) {
@@ -43,6 +57,16 @@ func (s *MoveTablesService) Show(ctx context.Context, req *ps.MoveTablesShowRequ
 func (s *MoveTablesService) Status(ctx context.Context, req *ps.MoveTablesStatusRequest) (json.RawMessage, error) {
 	s.StatusFnInvoked = true
 	return s.StatusFn(ctx, req)
+}
+
+func (s *MoveTablesService) Start(ctx context.Context, req *ps.MoveTablesStartRequest) (json.RawMessage, error) {
+	s.StartFnInvoked = true
+	return s.StartFn(ctx, req)
+}
+
+func (s *MoveTablesService) Stop(ctx context.Context, req *ps.MoveTablesStopRequest) (json.RawMessage, error) {
+	s.StopFnInvoked = true
+	return s.StopFn(ctx, req)
 }
 
 func (s *MoveTablesService) SwitchTraffic(ctx context.Context, req *ps.MoveTablesSwitchTrafficRequest) (*ps.VtctldOperationReference, error) {

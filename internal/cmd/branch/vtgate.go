@@ -66,9 +66,9 @@ type branchVTGateResize struct {
 	VTGateMaxCount             *int   `header:"vtgate_max_count,n/a" json:"vtgate_max_count"`
 	VTGateAutoscaling          bool   `header:"vtgate_autoscaling" json:"vtgate_autoscaling"`
 	VTGateTargetCPUUtilization *int   `header:"vtgate_target_cpu,n/a" json:"vtgate_target_cpu_utilization"`
-	CreatedAt                  int64  `header:"created_at,timestamp(ms|utc|human)" json:"created_at"`
-	StartedAt                  *int64 `header:"started_at,timestamp(ms|utc|human)" json:"started_at"`
-	CompletedAt                *int64 `header:"completed_at,timestamp(ms|utc|human)" json:"completed_at"`
+	CreatedAt                  int64  `header:"created_at,timestamp(ms|utc|RFC3339)" json:"created_at"`
+	StartedAt                  *int64 `header:"started_at,timestamp(ms|utc|RFC3339)" json:"started_at"`
+	CompletedAt                *int64 `header:"completed_at,timestamp(ms|utc|RFC3339)" json:"completed_at"`
 
 	orig *ps.BranchResizeRequest
 }
@@ -77,11 +77,14 @@ type branchVTGateResize struct {
 func VtgateCmd(ch *cmdutil.Helper) *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "vtgate <command>",
-		Short: "Manage VTGate size for a Vitess branch",
+		Short: "Manage VTGate size and parameters for a Vitess branch",
 	}
 
 	cmd.AddCommand(VtgateShowCmd(ch))
 	cmd.AddCommand(VtgateResizeCmd(ch))
+	cmd.AddCommand(VtgateParametersCmd(ch))
+	cmd.AddCommand(VtgateUpdateCmd(ch))
+	cmd.AddCommand(VtgateChangesCmd(ch))
 	return cmd
 }
 

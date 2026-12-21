@@ -72,7 +72,16 @@ func TestInsights_RecommendationShowCmd_HumanIncludesFullDDL(t *testing.T) {
 	}
 
 	var buf bytes.Buffer
-	ch := testHelper(&buf, printer.Human, &ps.Client{SchemaRecommendations: svc})
+	databases := &mock.DatabaseService{
+		GetFn: func(ctx context.Context, req *ps.GetDatabaseRequest) (*ps.Database, error) {
+			return &ps.Database{Name: req.Database, DefaultBranch: "production"}, nil
+		},
+	}
+	ch := testHelper(&buf, printer.Human, &ps.Client{
+		SchemaRecommendations: svc,
+		Organizations:         orgService(true),
+		Databases:             databases,
+	})
 	ch.Printer.SetHumanOutput(&buf)
 
 	cmd := RecommendationShowCmd(ch)
@@ -83,6 +92,7 @@ func TestInsights_RecommendationShowCmd_HumanIncludesFullDDL(t *testing.T) {
 	c.Assert(svc.GetFnInvoked, qt.IsTrue)
 	c.Assert(buf.String(), qt.Contains, ddl)
 	c.Assert(buf.String(), qt.Contains, "duplicate_index")
+	c.Assert(buf.String(), qt.Contains, "pscale insights agent runs create mydb production --org planetscale --schema-recommendation 1")
 }
 
 func TestInsights_RecommendationShowCmd_NotFound(t *testing.T) {

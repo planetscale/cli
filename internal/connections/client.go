@@ -17,6 +17,9 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/planetscale/cli/internal/dpop"
+	"github.com/planetscale/cli/internal/planetscale"
 )
 
 const (
@@ -52,6 +55,7 @@ type ClientConfig struct {
 	Keyspace       string
 	Shard          string
 	AccessToken    string
+	DPoPKey        *dpop.Key
 	ServiceTokenID string
 	ServiceToken   string
 	HTTPClient     *http.Client
@@ -119,6 +123,17 @@ func NewClient(cfg ClientConfig) (*Client, error) {
 	if client == nil {
 		client = &http.Client{}
 	}
+	if cfg.AccessToken != "" && cfg.DPoPKey != nil {
+		// Sign every hop with a fresh proof, and keep the token on the API host.
+		base, err := url.Parse(cfg.BaseURL)
+		if err != nil {
+			return nil, fmt.Errorf("parse base URL: %w", err)
+		}
+		c := *client
+		c.Transport = planetscale.NewDPoPTransport(client.Transport, cfg.AccessToken, cfg.DPoPKey)
+		c.CheckRedirect = planetscale.SameHostCheckRedirect(base.Hostname())
+		client = &c
+	}
 	if cfg.RequestTimeout == 0 {
 		cfg.RequestTimeout = defaultTimeout
 	}
@@ -137,6 +152,7 @@ type listResponse struct {
 	Instances    []InstanceMeta `json:"instances"`
 	Topology     *Topology      `json:"topology"`
 	Data         []listEntry    `json:"data"`
+	Warnings     []string       `json:"warnings"`
 }
 
 type listEntry struct {
@@ -158,10 +174,17 @@ type listEntry struct {
 	DurationMS      int64      `json:"duration_ms"`
 	BlockedBy       []int      `json:"blocked_by"`
 	QueryText       string     `json:"query_text"`
+
+	BackendStart     *time.Time       `json:"backend_start"`
+	RouterName       string           `json:"router_name"`
+	RouterCell       string           `json:"router_cell"`
+	RouterUID        string           `json:"router_uid"`
+	AvailabilityZone string           `json:"availability_zone"`
+	SidecarBackends  []SidecarBackend `json:"sidecar_backends"`
 }
 
-func (e listEntry) connection() Connection {
-	return Connection{
+func (e listEntry) connection(kind DatabaseKind) Connection {
+	conn := Connection{
 		PID:             e.PID,
 		Instance:        e.Instance,
 		DatabaseName:    e.DatabaseName,
@@ -180,7 +203,19 @@ func (e listEntry) connection() Connection {
 		Duration:        time.Duration(e.DurationMS) * time.Millisecond,
 		BlockedBy:       e.BlockedBy,
 		QueryText:       e.QueryText,
+
+		RouterName:       e.RouterName,
+		RouterCell:       e.RouterCell,
+		RouterUID:        e.RouterUID,
+		AvailabilityZone: e.AvailabilityZone,
+		SidecarBackends:  e.SidecarBackends,
 	}
+	// Postgres also reports backend_start, but older pscale versions reject
+	// unknown fields when replaying captures, so only Neki rows carry it.
+	if kind == DatabaseKindNeki {
+		conn.BackendStart = e.BackendStart
+	}
+	return conn
 }
 
 func (s *Client) List(ctx context.Context, sort SortMode) (ConnectionList, error) {
@@ -298,17 +333,18 @@ func (s *Client) tryList(ctx context.Context, sort SortMode) (ConnectionList, ti
 }
 
 func (r listResponse) connectionList(sort SortMode) ConnectionList {
-	list := NewConnectionList(r.CapturedAt, connectionsFromEntries(r.Data), sort)
+	list := NewConnectionList(r.CapturedAt, connectionsFromEntries(r.Data, r.DatabaseKind), sort)
 	list.DatabaseKind = r.DatabaseKind
 	list.Instances = r.Instances
 	list.Topology = r.Topology
+	list.Warnings = r.Warnings
 	return list
 }
 
-func connectionsFromEntries(entries []listEntry) []Connection {
+func connectionsFromEntries(entries []listEntry, kind DatabaseKind) []Connection {
 	connections := make([]Connection, 0, len(entries))
 	for _, entry := range entries {
-		connections = append(connections, entry.connection())
+		connections = append(connections, entry.connection(kind))
 	}
 	return connections
 }
@@ -491,12 +527,24 @@ func actionIDName(op string) string {
 	}
 }
 
+// NotFoundError is the connections endpoint's 404, which the API returns both
+// for a branch that does not exist and for one without live connections.
+type NotFoundError struct {
+	Organization string
+	Database     string
+	Branch       string
+}
+
+func (e *NotFoundError) Error() string {
+	return fmt.Sprintf(
+		"branch %s does not exist in database %s (organization: %s), or live connections are not enabled for it",
+		e.Branch, e.Database, e.Organization,
+	)
+}
+
 func (s *Client) formatHTTPError(op string, status int, body []byte) error {
 	if status == http.StatusNotFound {
-		return fmt.Errorf(
-			"branch %s does not exist in database %s (organization: %s), or live connections are not enabled for it",
-			s.cfg.Branch, s.cfg.Database, s.cfg.Organization,
-		)
+		return &NotFoundError{Organization: s.cfg.Organization, Database: s.cfg.Database, Branch: s.cfg.Branch}
 	}
 	if status == http.StatusTooManyRequests {
 		return fmt.Errorf("%s: rate limited, please retry in a moment", op)
@@ -559,6 +607,47 @@ func (e *UnknownInstanceError) Error() string {
 	return fmt.Sprintf("unknown instance %q (valid instances: %s)", e.Instance, strings.Join(e.Valid, ", "))
 }
 
+// Permissions returns the caller's actions on the database, combining the
+// database and organization permission maps the way api-bb authorizes them.
+func (s *Client) Permissions(ctx context.Context) (map[string]bool, error) {
+	if s.cfg.RequestTimeout > 0 {
+		var cancel context.CancelFunc
+		ctx, cancel = context.WithTimeout(ctx, s.cfg.RequestTimeout)
+		defer cancel()
+	}
+	base := strings.TrimRight(s.cfg.BaseURL, "/") + "/v1/organizations/" + url.PathEscape(s.cfg.Organization)
+	merged := map[string]bool{}
+	for _, u := range []string{base + "/databases/" + url.PathEscape(s.cfg.Database) + "/permissions", base + "/permissions"} {
+		permissions, err := s.fetchPermissions(ctx, u)
+		if err != nil {
+			return nil, err
+		}
+		for action, allowed := range permissions {
+			merged[action] = merged[action] || allowed
+		}
+	}
+	return merged, nil
+}
+
+func (s *Client) fetchPermissions(ctx context.Context, u string) (map[string]bool, error) {
+	resp, err := s.do(ctx, http.MethodGet, u)
+	if err != nil {
+		return nil, err
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode > 299 {
+		_, _ = io.Copy(io.Discard, resp.Body)
+		return nil, fmt.Errorf("permissions: HTTP %d", resp.StatusCode)
+	}
+	var body struct {
+		Permissions map[string]bool `json:"permissions"`
+	}
+	if err := json.NewDecoder(resp.Body).Decode(&body); err != nil {
+		return nil, fmt.Errorf("permissions: invalid response: %w", err)
+	}
+	return body.Permissions, nil
+}
+
 func (s *Client) connectionsURL(suffix string) string {
 	raw := fmt.Sprintf(
 		"%s/v1/organizations/%s/databases/%s/branches/%s/connections",
@@ -592,9 +681,12 @@ func (s *Client) do(ctx context.Context, method, urlStr string) (*http.Response,
 	}
 	req.Header.Set("User-Agent", clientUserAgent)
 	req.Header.Set("Accept", "application/json")
-	if s.cfg.AccessToken != "" {
+	switch {
+	case s.cfg.AccessToken != "" && s.cfg.DPoPKey != nil:
+		// The DPoP transport sets Authorization and DPoP on each hop.
+	case s.cfg.AccessToken != "":
 		req.Header.Set("Authorization", "Bearer "+s.cfg.AccessToken)
-	} else {
+	default:
 		req.Header.Set("Authorization", s.cfg.ServiceTokenID+":"+s.cfg.ServiceToken)
 	}
 

@@ -1,14 +1,17 @@
 package config
 
 import (
+	"encoding/json"
 	"errors"
 	"fmt"
 	"log"
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 
 	"github.com/99designs/keyring"
+	"github.com/planetscale/cli/internal/dpop"
 	ps "github.com/planetscale/cli/internal/planetscale"
 
 	"github.com/mitchellh/go-homedir"
@@ -34,21 +37,51 @@ type Config struct {
 	ServiceTokenID string
 	ServiceToken   string
 
+	// DPoPKey is set when the stored access token is bound to a DPoP key.
+	DPoPKey *dpop.Key
+
+	// loadAccessToken returns the stored credential, which is either a bearer
+	// token or a DPoP token paired with its key (see decodeCredential).
+	loadAccessToken func() (string, error)
+
 	// Project Configuration
 	Database string
 	Branch   string
 }
 
-func New() (*Config, error) {
-	accessToken, err := readAccessToken()
-	if err != nil {
-		return nil, err
-	}
-
+func New() *Config {
 	return &Config{
-		AccessToken: accessToken,
-		BaseURL:     ps.DefaultBaseURL,
-	}, nil
+		BaseURL:         ps.DefaultBaseURL,
+		loadAccessToken: sync.OnceValues(readAccessToken),
+	}
+}
+
+// LoadAccessToken fills AccessToken from credential storage unless explicit
+// credentials were provided.
+func (c *Config) LoadAccessToken() error {
+	if c.ServiceTokenID != "" || c.ServiceToken != "" {
+		return nil
+	}
+	return c.LoadStoredAccessToken()
+}
+
+// LoadStoredAccessToken fills AccessToken from credential storage unless an
+// access token was provided, even when service token credentials are set.
+func (c *Config) LoadStoredAccessToken() error {
+	if c.AccessToken != "" || c.loadAccessToken == nil {
+		return nil
+	}
+	stored, err := c.loadAccessToken()
+	if err != nil {
+		return err
+	}
+	token, key, err := decodeCredential(stored)
+	if err != nil {
+		return err
+	}
+	c.AccessToken = token
+	c.DPoPKey = key
+	return nil
 }
 
 func (c *Config) IsAuthenticated() error {
@@ -62,6 +95,9 @@ func (c *Config) IsAuthenticated() error {
 
 	if c.ServiceTokenIsSet() {
 		return nil
+	}
+	if err := c.LoadAccessToken(); err != nil {
+		return err
 	}
 
 	if c.AccessToken == "" {
@@ -92,7 +128,14 @@ func (c *Config) NewClientFromConfig(clientOpts ...ps.ClientOption) (*ps.Client,
 	if c.ServiceTokenIsSet() {
 		opts = append(opts, ps.WithServiceToken(c.ServiceTokenID, c.ServiceToken))
 	} else {
-		opts = append(opts, ps.WithAccessToken(c.AccessToken))
+		if err := c.LoadAccessToken(); err != nil {
+			return nil, err
+		}
+		if c.DPoPKey != nil {
+			opts = append(opts, ps.WithDPoPAccessToken(c.AccessToken, c.DPoPKey))
+		} else {
+			opts = append(opts, ps.WithAccessToken(c.AccessToken))
+		}
 	}
 	opts = append(opts, clientOpts...)
 
@@ -175,7 +218,10 @@ func readAccessToken() (string, error) {
 	if errors.Is(err, keyring.ErrKeyNotFound) {
 		// Migrate to keychain
 		accessToken, tokenErr := readAccessTokenPath()
-		if len(accessToken) > 0 && tokenErr == nil {
+		if tokenErr != nil && !os.IsNotExist(tokenErr) {
+			return "", tokenErr
+		}
+		if len(accessToken) > 0 {
 			return migrateAccessToken(ring, accessToken)
 		}
 		// Might need to improve this, but today the empty
@@ -208,7 +254,58 @@ func migrateAccessToken(ring keyring.Keyring, accessToken []byte) (string, error
 	return string(accessToken), nil
 }
 
+const dpopCredentialType = "dpop"
+
+// dpopCredential is how a DPoP-bound access token is stored. The token and its
+// key are kept in a single item so they are always replaced together.
+type dpopCredential struct {
+	Type        string `json:"type"`
+	AccessToken string `json:"access_token"`
+	DPoPKey     string `json:"dpop_key"`
+}
+
+// decodeCredential splits a stored credential into its access token and, for
+// DPoP-bound tokens, the key. Bearer tokens are stored as the raw token.
+func decodeCredential(stored string) (string, *dpop.Key, error) {
+	if !strings.HasPrefix(stored, "{") {
+		return stored, nil, nil
+	}
+	var cred dpopCredential
+	if err := json.Unmarshal([]byte(stored), &cred); err != nil || cred.Type != dpopCredentialType || cred.AccessToken == "" {
+		return "", nil, errors.New("stored credentials are not recognized; run 'pscale auth login' to authenticate again")
+	}
+	key, err := dpop.ParseKey([]byte(cred.DPoPKey))
+	if err != nil {
+		return "", nil, fmt.Errorf("error reading stored DPoP key: %w", err)
+	}
+	return cred.AccessToken, key, nil
+}
+
+// WriteAccessToken stores a bearer access token, replacing any stored
+// credential.
 func WriteAccessToken(accessToken string) error {
+	return writeAccessToken(accessToken)
+}
+
+// WriteDPoPAccessToken stores an access token together with the DPoP key it is
+// bound to, replacing any stored credential.
+func WriteDPoPAccessToken(accessToken string, key *dpop.Key) error {
+	pemKey, err := key.MarshalPEM()
+	if err != nil {
+		return err
+	}
+	data, err := json.Marshal(dpopCredential{
+		Type:        dpopCredentialType,
+		AccessToken: accessToken,
+		DPoPKey:     string(pemKey),
+	})
+	if err != nil {
+		return err
+	}
+	return writeAccessToken(string(data))
+}
+
+func writeAccessToken(accessToken string) error {
 	ring, err := openKeyring()
 
 	if errors.Is(err, keyring.ErrNoAvailImpl) {
@@ -222,6 +319,7 @@ func WriteAccessToken(accessToken string) error {
 	})
 }
 
+// DeleteAccessToken removes the stored access token and any DPoP key bound to it.
 func DeleteAccessToken() error {
 	ring, err := openKeyring()
 
@@ -229,10 +327,19 @@ func DeleteAccessToken() error {
 		return deleteAccessTokenPath()
 	}
 
-	return ring.Remove(keyringKey)
+	// Remove the token file left by keyring migration so a later read
+	// doesn't migrate it back or fail on it.
+	if err := deleteAccessTokenFile(); err != nil {
+		return err
+	}
+	err = ring.Remove(keyringKey)
+	if err != nil && !errors.Is(err, keyring.ErrKeyNotFound) {
+		return err
+	}
+	return nil
 }
 
-func openKeyring() (keyring.Keyring, error) {
+var openKeyring = func() (keyring.Keyring, error) {
 	return keyring.Open(keyring.Config{
 		AllowedBackends: []keyring.BackendType{
 			keyring.SecretServiceBackend,
@@ -264,9 +371,6 @@ func readAccessTokenPath() ([]byte, error) {
 
 	stat, err := os.Stat(tokenPath)
 	if err != nil {
-		if !os.IsNotExist(err) {
-			log.Fatal(err)
-		}
 		return nil, err
 	} else {
 		if stat.Mode()&^tokenFileMode != 0 {
@@ -277,24 +381,29 @@ func readAccessTokenPath() ([]byte, error) {
 		}
 		accessToken, err = os.ReadFile(tokenPath)
 		if err != nil {
-			log.Fatal(err)
+			return nil, err
 		}
 	}
 
 	return accessToken, nil
 }
 
-func deleteAccessTokenPath() error {
+func deleteAccessTokenFile() error {
 	tokenPath, err := accessTokenPath()
 	if err != nil {
 		return err
 	}
 
 	err = os.Remove(tokenPath)
-	if err != nil {
-		if !os.IsNotExist(err) {
-			return fmt.Errorf("error removing access token file: %w", err)
-		}
+	if err != nil && !os.IsNotExist(err) {
+		return fmt.Errorf("error removing access token file: %w", err)
+	}
+	return nil
+}
+
+func deleteAccessTokenPath() error {
+	if err := deleteAccessTokenFile(); err != nil {
+		return err
 	}
 
 	configFile, err := DefaultConfigPath()
@@ -329,11 +438,33 @@ func writeAccessTokenPath(accessToken string) error {
 		return err
 	}
 
-	tokenBytes := []byte(accessToken)
-	err = os.WriteFile(tokenPath, tokenBytes, tokenFileMode)
-	if err != nil {
+	if err := writePrivateFile(tokenPath, []byte(accessToken)); err != nil {
 		return fmt.Errorf("error writing token: %w", err)
 	}
 
 	return nil
+}
+
+// writePrivateFile replaces path with data, readable only by the owner. The
+// data is written to a temporary file that is renamed into place, so readers
+// never observe a partially written file.
+func writePrivateFile(path string, data []byte) error {
+	f, err := os.CreateTemp(filepath.Dir(path), "."+filepath.Base(path)+".tmp*")
+	if err != nil {
+		return err
+	}
+	tmp := f.Name()
+	defer os.Remove(tmp)
+	if err := f.Chmod(tokenFileMode); err != nil {
+		f.Close()
+		return err
+	}
+	if _, err := f.Write(data); err != nil {
+		f.Close()
+		return err
+	}
+	if err := f.Close(); err != nil {
+		return err
+	}
+	return os.Rename(tmp, path)
 }

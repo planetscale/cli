@@ -193,10 +193,12 @@ func preflightParameters(ctx context.Context, client *ps.Client, organization, d
 		return nil, nil
 	}
 
+	internal := false
 	catalog, err := client.PostgresBranches.ListParameters(ctx, &ps.ListPostgresParametersRequest{
 		Organization: organization,
 		Database:     database,
 		Branch:       branch,
+		Internal:     &internal,
 	})
 	if err != nil {
 		return nil, nil
@@ -221,10 +223,7 @@ func preflightParameters(ctx context.Context, client *ps.Client, organization, d
 	for _, key := range keys {
 		param, ok := known[key]
 		if !ok {
-			return nil, fmt.Errorf("unknown parameter %s. Run 'pscale branch parameters list %s %s' to see available parameters", printer.BoldBlue(key), database, branch)
-		}
-		if param.Immutable {
-			return nil, fmt.Errorf("parameter %s cannot be changed", printer.BoldBlue(key))
+			return nil, fmt.Errorf("parameter %s does not exist or cannot be changed. Run 'pscale branch parameters list %s %s --org %s --internal=false' to see the parameters you can change", printer.BoldBlue(key), database, branch, organization)
 		}
 		if param.Restart {
 			restartParams = append(restartParams, key)
@@ -293,8 +292,8 @@ type postgresBranchResize struct {
 	Replicas            int    `header:"replicas" json:"replicas"`
 	Parameters          string `header:"parameters" json:"parameters"`
 
-	CreatedAt   int64  `header:"created_at,timestamp(ms|utc|human)" json:"created_at"`
-	CompletedAt *int64 `header:"completed_at,timestamp(ms|utc|human)" json:"completed_at"`
+	CreatedAt   int64  `header:"created_at,timestamp(ms|utc|RFC3339)" json:"created_at"`
+	CompletedAt *int64 `header:"completed_at,timestamp(ms|utc|RFC3339)" json:"completed_at"`
 
 	orig *ps.PostgresBranchClusterResizeRequest
 }

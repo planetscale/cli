@@ -2,7 +2,9 @@ package keyspace
 
 import (
 	"fmt"
+	"strconv"
 
+	"github.com/dustin/go-humanize"
 	"github.com/planetscale/cli/internal/cmdutil"
 	ps "github.com/planetscale/cli/internal/planetscale"
 	"github.com/planetscale/cli/internal/printer"
@@ -53,7 +55,17 @@ func SettingsCmd(ch *cmdutil.Helper) *cobra.Command {
 // toKeyspaceSettings converts a Keyspace API response to a KeyspaceSettings object for display
 func toKeyspaceSettings(ks *ps.Keyspace) *KeyspaceSettings {
 	settings := &KeyspaceSettings{
+		MaxRollout: "not set",
+		Storage: Storage{
+			DiskScalingStrategy: "not set",
+			StorageBytes:        "not set",
+			MaxStorageBytes:     "not set",
+		},
 		orig: ks,
+	}
+
+	if ks.MaxRollout != nil {
+		settings.MaxRollout = strconv.Itoa(*ks.MaxRollout)
 	}
 
 	// Set replication durability constraints if available
@@ -81,6 +93,32 @@ func toKeyspaceSettings(ks *ps.Keyspace) *KeyspaceSettings {
 			OptimizeInserts:           ks.VReplicationFlags.OptimizeInserts,
 			AllowNoBlobBinlogRowImage: ks.VReplicationFlags.AllowNoBlobBinlogRowImage,
 			VPlayerBatching:           ks.VReplicationFlags.VPlayerBatching,
+		}
+	}
+
+	if ks.Throttler != nil {
+		settings.Throttler = Throttler{
+			Enabled:   ks.Throttler.Enabled != nil && *ks.Throttler.Enabled,
+			Threshold: "not set",
+		}
+		if ks.Throttler.Threshold != nil {
+			settings.Throttler.Threshold = fmt.Sprintf("%gs", *ks.Throttler.Threshold)
+		}
+	}
+
+	// Set the disk storage settings if available
+	if ks.Storage != nil {
+		if ks.Storage.DiskScalingStrategy != "" {
+			settings.Storage.DiskScalingStrategy = ks.Storage.DiskScalingStrategy
+		}
+		if ks.Storage.StorageBytes > 0 {
+			settings.Storage.StorageBytes = humanize.IBytes(uint64(ks.Storage.StorageBytes))
+		}
+		if ks.Storage.MaxStorageBytes > 0 {
+			settings.Storage.MaxStorageBytes = humanize.IBytes(uint64(ks.Storage.MaxStorageBytes))
+			if ks.Storage.MaxStorageBytesManagedByStaff {
+				settings.Storage.MaxStorageBytes += " (set by PlanetScale staff)"
+			}
 		}
 	}
 

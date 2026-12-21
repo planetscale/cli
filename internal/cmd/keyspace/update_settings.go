@@ -2,14 +2,24 @@ package keyspace
 
 import (
 	"context"
+	"errors"
 	"fmt"
+	"math"
+	"slices"
+	"strconv"
+	"strings"
 
 	"github.com/charmbracelet/huh"
+	"github.com/dustin/go-humanize"
 	"github.com/planetscale/cli/internal/cmdutil"
 	ps "github.com/planetscale/cli/internal/planetscale"
 	"github.com/planetscale/cli/internal/printer"
 	"github.com/spf13/cobra"
 )
+
+// diskScalingStrategies are the disk scaling strategies accepted by the
+// --disk-scaling-strategy flag.
+var diskScalingStrategies = []string{"grow", "disable", "shrink"}
 
 func UpdateSettingsCmd(ch *cmdutil.Helper) *cobra.Command {
 	updateReq := &ps.UpdateKeyspaceSettingsRequest{}
@@ -17,6 +27,12 @@ func UpdateSettingsCmd(ch *cmdutil.Helper) *cobra.Command {
 	var flags struct {
 		replicationDurabilityConstraints *ps.ReplicationDurabilityConstraints
 		vreplicationFlags                *ps.VReplicationFlags
+		throttlerEnabled                 bool
+		throttlerThreshold               float64
+		maxRollout                       int
+		diskScalingStrategy              string
+		maxStorage                       string
+		storage                          string
 		interactive                      bool
 	}
 
@@ -40,6 +56,70 @@ func UpdateSettingsCmd(ch *cmdutil.Helper) *cobra.Command {
 				return updateInteractive(ctx, ch, updateReq)
 			}
 
+			rdcChanged := cmd.Flags().Changed("replication-durability-constraints-strategy")
+
+			vrfChanged := cmd.Flags().Changed("vreplication-optimize-inserts") ||
+				cmd.Flags().Changed("vreplication-enable-noblob-binlog-mode") ||
+				cmd.Flags().Changed("vreplication-batch-replication-events")
+
+			throttlerChanged := cmd.Flags().Changed("throttler-enabled") ||
+				cmd.Flags().Changed("throttler-threshold")
+
+			maxRolloutChanged := cmd.Flags().Changed("max-rollout")
+
+			strategyChanged := cmd.Flags().Changed("disk-scaling-strategy")
+			maxStorageChanged := cmd.Flags().Changed("max-storage")
+			storageChanged := cmd.Flags().Changed("storage")
+			diskStorageChanged := strategyChanged || maxStorageChanged || storageChanged
+
+			if !rdcChanged && !vrfChanged && !throttlerChanged && !maxRolloutChanged && !diskStorageChanged {
+				ch.Printer.Println("No changes were requested. No update performed.")
+				return nil
+			}
+
+			if cmd.Flags().Changed("throttler-threshold") && flags.throttlerThreshold < 0 {
+				return errors.New("--throttler-threshold must be greater than or equal to 0")
+			}
+
+			if maxRolloutChanged && (flags.maxRollout < 1 || flags.maxRollout > 32) {
+				return errors.New("--max-rollout must be between 1 and 32")
+			}
+
+			if strategyChanged && !slices.Contains(diskScalingStrategies, flags.diskScalingStrategy) {
+				return fmt.Errorf("invalid --disk-scaling-strategy %q, must be one of: %s", flags.diskScalingStrategy, strings.Join(diskScalingStrategies, ", "))
+			}
+
+			var (
+				maxStorageBytes int64
+				err             error
+			)
+			if maxStorageChanged {
+				maxStorageBytes, err = parseStorageSize(flags.maxStorage)
+				if err != nil {
+					return fmt.Errorf("invalid --max-storage %q: %w", flags.maxStorage, err)
+				}
+
+				if maxStorageBytes <= 0 {
+					return errors.New("--max-storage must be greater than 0")
+				}
+			}
+
+			var storageBytes int64
+			if storageChanged {
+				storageBytes, err = parseStorageSize(flags.storage)
+				if err != nil {
+					return fmt.Errorf("invalid --storage %q: %w", flags.storage, err)
+				}
+
+				if storageBytes <= 0 {
+					return errors.New("--storage must be greater than 0")
+				}
+
+				if storageBytes%humanize.GiByte != 0 {
+					return errors.New("--storage must be a multiple of 1 GiB")
+				}
+			}
+
 			client, err := ch.Client()
 			if err != nil {
 				return err
@@ -48,28 +128,25 @@ func UpdateSettingsCmd(ch *cmdutil.Helper) *cobra.Command {
 			end := ch.Printer.PrintProgress(fmt.Sprintf("Updating settings for keyspace %s in %s/%s", printer.BoldBlue(keyspace), printer.BoldBlue(database), printer.BoldBlue(branch)))
 			defer end()
 
-			if err := setInitialSettings(ctx, ch, updateReq); err != nil {
-				return err
-			}
-
-			// Check if any relevant flags are changing replication durability constraints
-			rdcChanged := cmd.Flags().Changed("replication-durability-constraints-strategy")
 			if rdcChanged {
-				if updateReq.ReplicationDurabilityConstraints == nil {
-					updateReq.ReplicationDurabilityConstraints = &ps.ReplicationDurabilityConstraints{}
+				updateReq.ReplicationDurabilityConstraints = &ps.ReplicationDurabilityConstraints{
+					Strategy: constraintsToStrategy(flags.replicationDurabilityConstraints.Strategy),
 				}
-				updateReq.ReplicationDurabilityConstraints.Strategy = constraintsToStrategy(flags.replicationDurabilityConstraints.Strategy)
 			}
 
-			// Check if any relevant flags are changing VReplication flags
-			vrfChanged := cmd.Flags().Changed("vreplication-optimize-inserts") ||
-				cmd.Flags().Changed("vreplication-enable-noblob-binlog-mode") ||
-				cmd.Flags().Changed("vreplication-batch-replication-events")
-
+			// The API replaces the whole VReplication group, so flags that were
+			// not passed have to be carried over from the current settings.
 			if vrfChanged {
-				if updateReq.VReplicationFlags == nil {
-					updateReq.VReplicationFlags = &ps.VReplicationFlags{}
+				ks, err := fetchKeyspace(ctx, ch, updateReq)
+				if err != nil {
+					return err
 				}
+
+				vreplicationFlags := ps.VReplicationFlags{}
+				if ks.VReplicationFlags != nil {
+					vreplicationFlags = *ks.VReplicationFlags
+				}
+				updateReq.VReplicationFlags = &vreplicationFlags
 
 				if cmd.Flags().Changed("vreplication-optimize-inserts") {
 					updateReq.VReplicationFlags.OptimizeInserts = flags.vreplicationFlags.OptimizeInserts
@@ -84,10 +161,38 @@ func UpdateSettingsCmd(ch *cmdutil.Helper) *cobra.Command {
 				}
 			}
 
-			if !rdcChanged && !vrfChanged {
-				end()
-				ch.Printer.Println("No changes were requested. No update performed.")
-				return nil
+			// Throttler fields that are left out keep their current values.
+			if throttlerChanged {
+				updateReq.Throttler = &ps.KeyspaceThrottler{}
+
+				if cmd.Flags().Changed("throttler-enabled") {
+					updateReq.Throttler.Enabled = &flags.throttlerEnabled
+				}
+
+				if cmd.Flags().Changed("throttler-threshold") {
+					updateReq.Throttler.Threshold = &flags.throttlerThreshold
+				}
+			}
+
+			if maxRolloutChanged {
+				updateReq.MaxRollout = &flags.maxRollout
+			}
+
+			// Disk storage fields that are left out keep their current values.
+			if diskStorageChanged {
+				updateReq.Storage = &ps.KeyspaceStorageUpdate{}
+
+				if strategyChanged {
+					updateReq.Storage.DiskScalingStrategy = &flags.diskScalingStrategy
+				}
+
+				if maxStorageChanged {
+					updateReq.Storage.MaxStorageBytes = &maxStorageBytes
+				}
+
+				if storageChanged {
+					updateReq.Storage.StorageBytes = &storageBytes
+				}
 			}
 
 			k, err := updateKeyspaceSettings(ctx, client, updateReq)
@@ -105,15 +210,23 @@ func UpdateSettingsCmd(ch *cmdutil.Helper) *cobra.Command {
 	cmd.Flags().BoolVar(&flags.vreplicationFlags.OptimizeInserts, "vreplication-optimize-inserts", true, "When enabled, skips sending INSERT events for rows that have yet to be replicated.")
 	cmd.Flags().BoolVar(&flags.vreplicationFlags.AllowNoBlobBinlogRowImage, "vreplication-enable-noblob-binlog-mode", true, "When enabled, omits changed BLOB and TEXT columns from replication events, which reduces binlog sizes.")
 	cmd.Flags().BoolVar(&flags.vreplicationFlags.VPlayerBatching, "vreplication-batch-replication-events", false, "When enabled, sends fewer queries to MySQL to improve performance.")
+	cmd.Flags().BoolVar(&flags.throttlerEnabled, "throttler-enabled", true, "Pause schema migrations and VReplication workflows when replication lag rises above the threshold.")
+	cmd.Flags().Float64Var(&flags.throttlerThreshold, "throttler-threshold", 5, "Replication lag in seconds above which migrations and workflows are paused.")
+	cmd.Flags().IntVar(&flags.maxRollout, "max-rollout", 1, "Maximum number of shards to roll out changes to concurrently (1-32).")
+	cmd.Flags().StringVar(&flags.diskScalingStrategy, "disk-scaling-strategy", "grow", fmt.Sprintf("The disk scaling strategy (%s). 'grow' lets dedicated disks grow automatically up to --max-storage; 'disable' turns autoscaling off; 'shrink' recreates disks at --storage and then disables autoscaling.", strings.Join(diskScalingStrategies, ", ")))
+	cmd.Flags().StringVar(&flags.maxStorage, "max-storage", "", "The maximum size that dedicated disks may autoscale to, in bytes or with a unit such as 200GiB or 1TiB. Must be at least 12 GiB and no smaller than the current disk size. Cannot be raised above the organization default (4 TiB, or 16 TiB for managed tenancy). Read-only while PlanetScale staff have raised it above that default.")
+	cmd.Flags().StringVar(&flags.storage, "storage", "", "The disk size to recreate disks at, in bytes or with a unit such as 200GiB or 1TiB. Must be a multiple of 1 GiB. Only accepted when the disk scaling strategy is shrink, either passed with --disk-scaling-strategy or already set on the keyspace.")
 	cmd.Flags().BoolVarP(&flags.interactive, "interactive", "i", false, "Run the command in interactive mode")
+
+	_ = cmd.RegisterFlagCompletionFunc("disk-scaling-strategy", cobra.FixedCompletions(diskScalingStrategies, cobra.ShellCompDirectiveNoFileComp))
 
 	return cmd
 }
 
-func setInitialSettings(ctx context.Context, ch *cmdutil.Helper, req *ps.UpdateKeyspaceSettingsRequest) error {
+func fetchKeyspace(ctx context.Context, ch *cmdutil.Helper, req *ps.UpdateKeyspaceSettingsRequest) (*ps.Keyspace, error) {
 	client, err := ch.Client()
 	if err != nil {
-		return err
+		return nil, err
 	}
 
 	organization := req.Organization
@@ -130,22 +243,13 @@ func setInitialSettings(ctx context.Context, ch *cmdutil.Helper, req *ps.UpdateK
 	if err != nil {
 		switch cmdutil.ErrCode(err) {
 		case ps.ErrNotFound:
-			return fmt.Errorf("keyspace %s does not exist in branch %s (database: %s, organization: %s)", printer.BoldBlue(keyspace), printer.BoldBlue(branch), printer.BoldBlue(database), printer.BoldBlue(organization))
+			return nil, fmt.Errorf("keyspace %s does not exist in branch %s (database: %s, organization: %s)", printer.BoldBlue(keyspace), printer.BoldBlue(branch), printer.BoldBlue(database), printer.BoldBlue(organization))
 		default:
-			return cmdutil.HandleError(err)
+			return nil, cmdutil.HandleError(err)
 		}
 	}
 
-	// Get initial defaults from the API
-	if ks.ReplicationDurabilityConstraints != nil {
-		req.ReplicationDurabilityConstraints = ks.ReplicationDurabilityConstraints
-	}
-
-	if ks.VReplicationFlags != nil {
-		req.VReplicationFlags = ks.VReplicationFlags
-	}
-
-	return nil
+	return ks, nil
 }
 
 func updateInteractive(ctx context.Context, ch *cmdutil.Helper, updateReq *ps.UpdateKeyspaceSettingsRequest) error {
@@ -154,8 +258,26 @@ func updateInteractive(ctx context.Context, ch *cmdutil.Helper, updateReq *ps.Up
 		return err
 	}
 
-	if err := setInitialSettings(ctx, ch, updateReq); err != nil {
+	// The interactive form shows and submits every setting, so all of them are
+	// read up front.
+	current, err := fetchKeyspace(ctx, ch, updateReq)
+	if err != nil {
 		return err
+	}
+
+	if current.ReplicationDurabilityConstraints != nil {
+		replicationDurabilityConstraints := *current.ReplicationDurabilityConstraints
+		updateReq.ReplicationDurabilityConstraints = &replicationDurabilityConstraints
+	}
+
+	if current.VReplicationFlags != nil {
+		vreplicationFlags := *current.VReplicationFlags
+		updateReq.VReplicationFlags = &vreplicationFlags
+	}
+
+	if current.Throttler != nil {
+		throttler := *current.Throttler
+		updateReq.Throttler = &throttler
 	}
 
 	if updateReq.ReplicationDurabilityConstraints == nil {
@@ -164,6 +286,20 @@ func updateInteractive(ctx context.Context, ch *cmdutil.Helper, updateReq *ps.Up
 
 	if updateReq.VReplicationFlags == nil {
 		updateReq.VReplicationFlags = &ps.VReplicationFlags{}
+	}
+
+	if updateReq.Throttler == nil {
+		updateReq.Throttler = &ps.KeyspaceThrottler{}
+	}
+
+	throttlerEnabled := true
+	if updateReq.Throttler.Enabled != nil {
+		throttlerEnabled = *updateReq.Throttler.Enabled
+	}
+
+	throttlerThreshold := "5"
+	if updateReq.Throttler.Threshold != nil {
+		throttlerThreshold = strconv.FormatFloat(*updateReq.Throttler.Threshold, 'g', -1, 64)
 	}
 
 	form := huh.NewForm(
@@ -200,11 +336,40 @@ func updateInteractive(ctx context.Context, ch *cmdutil.Helper, updateReq *ps.Up
 				Description("When enabled, sends fewer queries to MySQL to improve performance.").
 				Value(&updateReq.VReplicationFlags.VPlayerBatching),
 		).Title("VReplication").Description("Options for improving performance during deploy requests and workflows"),
+
+		huh.NewGroup(
+			huh.NewConfirm().
+				Title("Enable the throttler?").
+				Description("Pauses schema migrations and VReplication workflows when replication lag rises above the threshold.").
+				Value(&throttlerEnabled),
+
+			huh.NewInput().
+				Title("Replication lag threshold (seconds)").
+				Description("Migrations and workflows are paused while replication lag is above this value.").
+				Value(&throttlerThreshold).
+				Validate(func(s string) error {
+					v, err := strconv.ParseFloat(s, 64)
+					if err != nil {
+						return errors.New("threshold must be a number")
+					}
+					if v < 0 {
+						return errors.New("threshold must be greater than or equal to 0")
+					}
+					return nil
+				}),
+		).Title("Throttler"),
 	).WithTheme(huh.ThemeBase16())
 
 	if err := form.Run(); err != nil {
 		return err
 	}
+
+	threshold, err := strconv.ParseFloat(throttlerThreshold, 64)
+	if err != nil {
+		return err
+	}
+	updateReq.Throttler.Enabled = &throttlerEnabled
+	updateReq.Throttler.Threshold = &threshold
 
 	ks, err := updateKeyspaceSettings(ctx, client, updateReq)
 	if err != nil {
@@ -242,4 +407,26 @@ func constraintsToStrategy(constraint string) string {
 	default:
 		return constraint
 	}
+}
+
+// parseStorageSize parses a storage size given either as a plain number of
+// bytes or as a size with a unit, such as 200GiB or 1TiB. It only parses; the
+// caller is responsible for validating the returned value.
+func parseStorageSize(value string) (int64, error) {
+	// A plain integer is parsed exactly. humanize.ParseBytes goes through a
+	// float64 and would silently round byte counts above 2^53.
+	if n, err := strconv.ParseInt(strings.TrimSpace(value), 10, 64); err == nil {
+		return n, nil
+	}
+
+	parsed, err := humanize.ParseBytes(value)
+	if err != nil {
+		return 0, errors.New("must be a size in bytes or with a unit, such as 200GiB")
+	}
+
+	if parsed > math.MaxInt64 {
+		return 0, errors.New("value is too large")
+	}
+
+	return int64(parsed), nil
 }

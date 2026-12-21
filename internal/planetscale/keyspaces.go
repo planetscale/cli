@@ -16,15 +16,36 @@ type Keyspace struct {
 	Sharded                          bool                              `json:"sharded"`
 	Replicas                         uint64                            `json:"replicas"`
 	ExtraReplicas                    uint64                            `json:"extra_replicas"`
+	ReadOnlyReplicas                 uint64                            `json:"rdonly_replicas"`
 	ResizePending                    bool                              `json:"resize_pending"`
 	Resizing                         bool                              `json:"resizing"`
 	Ready                            bool                              `json:"ready"`
 	ClusterSize                      string                            `json:"cluster_name"`
+	External                         bool                              `json:"external"`
 	CreatedAt                        time.Time                         `json:"created_at"`
 	UpdatedAt                        time.Time                         `json:"updated_at"`
 	VReplicationFlags                *VReplicationFlags                `json:"vreplication_flags"`
 	ReplicationDurabilityConstraints *ReplicationDurabilityConstraints `json:"replication_durability_constraints"`
+	MaxRollout                       *int                              `json:"max_rollout"`
+	Throttler                        *KeyspaceThrottler                `json:"throttler"`
+	Storage                          *KeyspaceStorage                  `json:"storage"`
 	ReadOnlyRegions                  []*ReadOnlyRegionKeyspace         `json:"read_only_regions"`
+}
+
+// KeyspaceStorage describes the disk storage configuration for a keyspace's
+// dedicated disks.
+type KeyspaceStorage struct {
+	// StorageBytes is the provisioned disk size in bytes. Disks grow from and
+	// shrink to this size.
+	StorageBytes int64 `json:"storage_bytes"`
+	// MaxStorageBytes is the maximum size in bytes disks may autoscale to.
+	MaxStorageBytes int64 `json:"max_storage_bytes"`
+	// MaxStorageBytesManagedByStaff is true when PlanetScale staff raised the
+	// limit above the organization default. The limit is read-only while set.
+	MaxStorageBytesManagedByStaff bool `json:"max_storage_bytes_managed_by_staff"`
+	// DiskScalingStrategy is the disk scaling strategy: "grow", "disable" or
+	// "shrink".
+	DiskScalingStrategy string `json:"disk_scaling_strategy"`
 }
 
 type ReadOnlyRegionKeyspace struct {
@@ -62,6 +83,56 @@ type CreateKeyspaceRequest struct {
 	Shards        int    `json:"shards"`
 }
 
+type ExternalDatasource struct {
+	DatabaseName  string `json:"database_name,omitempty"`
+	Hostname      string `json:"hostname,omitempty"`
+	Port          int    `json:"port,omitempty"`
+	Username      string `json:"username,omitempty"`
+	Password      string `json:"password,omitempty"`
+	SSLMode       string `json:"ssl_mode,omitempty"`
+	SSLCA         string `json:"ssl_ca,omitempty"`
+	SSLCert       string `json:"ssl_cert,omitempty"`
+	SSLKey        string `json:"ssl_key,omitempty"`
+	SSLServerName string `json:"ssl_server_name,omitempty"`
+	MinTLSVersion string `json:"min_tls_version,omitempty"`
+	TabletCell    string `json:"tablet_cell,omitempty"`
+}
+
+type CreateExternalKeyspaceRequest struct {
+	Organization       string             `json:"-"`
+	Database           string             `json:"-"`
+	Branch             string             `json:"-"`
+	Name               string             `json:"name"`
+	ClusterSize        string             `json:"cluster_size,omitempty"`
+	SkipLintErrors     bool               `json:"skip_lint_errors,omitempty"`
+	ExternalDatasource ExternalDatasource `json:"external_datasource"`
+}
+
+type LintExternalKeyspaceRequest struct {
+	Organization       string             `json:"-"`
+	Database           string             `json:"-"`
+	Branch             string             `json:"-"`
+	ExternalDatasource ExternalDatasource `json:"external_datasource"`
+}
+
+type ExternalKeyspaceLintError struct {
+	LintError        string `json:"lint_error"`
+	TableName        string `json:"table_name"`
+	ErrorDescription string `json:"error_description"`
+}
+
+type LintExternalKeyspaceResponse struct {
+	CanConnect                    bool                         `json:"can_connect"`
+	AllowSkipFailedTestConnection bool                         `json:"allow_skip_failed_test_connection"`
+	Error                         string                       `json:"error,omitempty"`
+	HasForeignKeys                bool                         `json:"has_foreign_keys"`
+	LintErrors                    []*ExternalKeyspaceLintError `json:"lint_errors"`
+	MaxPoolSize                   int                          `json:"max_pool_size"`
+	ServerVersion                 string                       `json:"server_version"`
+	TotalStorageBytes             int64                        `json:"total_storage_bytes"`
+	DefaultKeyspaceStorageBytes   int64                        `json:"default_keyspace_storage_bytes"`
+}
+
 type GetKeyspaceRequest struct {
 	Organization string `json:"-"`
 	Database     string `json:"-"`
@@ -75,6 +146,11 @@ type DeleteKeyspaceRequest struct {
 	Database     string `json:"-"`
 	Branch       string `json:"-"`
 	Keyspace     string `json:"-"`
+}
+
+type KeyspaceDeletionRequest struct {
+	ID    string `json:"id"`
+	Actor Actor  `json:"actor"`
 }
 
 type UpdateReadOnlyRegionsRequest struct {
@@ -111,6 +187,9 @@ type ResizeKeyspaceRequest struct {
 	Keyspace      string  `json:"-"`
 	ExtraReplicas *uint   `json:"extra_replicas,omitempty"`
 	ClusterSize   *string `json:"cluster_size,omitempty"`
+
+	// nil leaves the count unchanged and 0 removes the read-only replicas.
+	ReadOnlyReplicas *uint `json:"rdonly_replicas,omitempty"`
 }
 
 type KeyspaceResizeRequest struct {
@@ -124,6 +203,9 @@ type KeyspaceResizeRequest struct {
 	Replicas         uint `json:"replicas"`
 	ExtraReplicas    uint `json:"extra_replicas"`
 	PreviousReplicas uint `json:"previous_replicas"`
+
+	ReadOnlyReplicas         *uint `json:"rdonly_replicas"`
+	PreviousReadOnlyReplicas uint  `json:"previous_rdonly_replicas"`
 
 	UpdatedAt   time.Time  `json:"updated_at"`
 	CreatedAt   time.Time  `json:"created_at"`
@@ -174,6 +256,9 @@ type UpdateKeyspaceSettingsRequest struct {
 	Keyspace                         string                            `json:"-"`
 	ReplicationDurabilityConstraints *ReplicationDurabilityConstraints `json:"replication_durability_constraints,omitempty"`
 	VReplicationFlags                *VReplicationFlags                `json:"vreplication_flags,omitempty"`
+	Throttler                        *KeyspaceThrottler                `json:"throttler,omitempty"`
+	MaxRollout                       *int                              `json:"max_rollout,omitempty"`
+	Storage                          *KeyspaceStorageUpdate            `json:"storage,omitempty"`
 }
 
 type ReplicationDurabilityConstraints struct {
@@ -186,12 +271,27 @@ type VReplicationFlags struct {
 	VPlayerBatching           bool `json:"vplayer_batching"`
 }
 
+type KeyspaceThrottler struct {
+	Enabled   *bool    `json:"enabled,omitempty"`
+	Threshold *float64 `json:"threshold,omitempty"`
+}
+
+// KeyspaceStorageUpdate changes a keyspace's disk storage settings. Only the
+// fields that are set are sent to the API.
+type KeyspaceStorageUpdate struct {
+	DiskScalingStrategy *string `json:"disk_scaling_strategy,omitempty"`
+	MaxStorageBytes     *int64  `json:"max_storage_bytes,omitempty"`
+	StorageBytes        *int64  `json:"storage_bytes,omitempty"`
+}
+
 // KeyspacesService is an interface for interacting with the keyspace endpoints of the PlanetScale API
 type KeyspacesService interface {
 	Create(context.Context, *CreateKeyspaceRequest) (*Keyspace, error)
+	CreateExternal(context.Context, *CreateExternalKeyspaceRequest) (*Keyspace, error)
+	LintExternal(context.Context, *LintExternalKeyspaceRequest) (*LintExternalKeyspaceResponse, error)
 	List(context.Context, *ListKeyspacesRequest) ([]*Keyspace, error)
 	Get(context.Context, *GetKeyspaceRequest) (*Keyspace, error)
-	Delete(context.Context, *DeleteKeyspaceRequest) error
+	Delete(context.Context, *DeleteKeyspaceRequest) (*KeyspaceDeletionRequest, error)
 	UpdateReadOnlyRegions(context.Context, *UpdateReadOnlyRegionsRequest) ([]*ReadOnlyRegionKeyspace, error)
 	VSchema(context.Context, *GetKeyspaceVSchemaRequest) (*VSchema, error)
 	UpdateVSchema(context.Context, *UpdateKeyspaceVSchemaRequest) (*VSchema, error)
@@ -200,6 +300,17 @@ type KeyspacesService interface {
 	ResizeStatus(context.Context, *KeyspaceResizeStatusRequest) (*KeyspaceResizeRequest, error)
 	RolloutStatus(context.Context, *KeyspaceRolloutStatusRequest) (*KeyspaceRollout, error)
 	UpdateSettings(context.Context, *UpdateKeyspaceSettingsRequest) (*Keyspace, error)
+	ListParameters(context.Context, *ListKeyspaceParametersRequest) (*KeyspaceParameters, error)
+	CreateConfigChange(context.Context, *CreateKeyspaceConfigChangeRequest) (*VitessConfigChange, error)
+	ListConfigChanges(context.Context, *ListKeyspaceConfigChangesRequest) ([]*VitessConfigChange, error)
+	GetConfigChange(context.Context, *GetKeyspaceConfigChangeRequest) (*VitessConfigChange, error)
+	CancelConfigChange(context.Context, *CancelKeyspaceConfigChangeRequest) error
+	ListShards(context.Context, *ListKeyspaceShardsRequest) ([]*KeyspaceShard, error)
+	EnablePerShardSizing(context.Context, *EnableKeyspacePerShardSizingRequest) ([]*KeyspaceShard, error)
+	ListShardResizes(context.Context, *ListKeyspaceShardResizesRequest) ([]*KeyspaceShardResizeRequest, error)
+	CreateShardResize(context.Context, *CreateKeyspaceShardResizeRequest) (*KeyspaceShardResizeRequest, error)
+	GetShardResize(context.Context, *GetKeyspaceShardResizeRequest) (*KeyspaceShardResizeRequest, error)
+	CancelShardResize(context.Context, *CancelKeyspaceShardResizeRequest) (*KeyspaceShardResizeRequest, error)
 }
 
 type keyspacesService struct {
@@ -278,14 +389,47 @@ func (s *keyspacesService) Create(ctx context.Context, createReq *CreateKeyspace
 	return keyspace, nil
 }
 
-// Delete deletes a keyspace from a branch.
-func (s *keyspacesService) Delete(ctx context.Context, deleteReq *DeleteKeyspaceRequest) error {
-	req, err := s.client.newRequest(http.MethodDelete, keyspaceAPIPath(deleteReq.Organization, deleteReq.Database, deleteReq.Branch, deleteReq.Keyspace), nil)
+func (s *keyspacesService) CreateExternal(ctx context.Context, createReq *CreateExternalKeyspaceRequest) (*Keyspace, error) {
+	req, err := s.client.newRequest(http.MethodPost, keyspacesExternalAPIPath(createReq.Organization, createReq.Database, createReq.Branch), createReq)
 	if err != nil {
-		return fmt.Errorf("error creating http request: %w", err)
+		return nil, fmt.Errorf("error creating http request: %w", err)
 	}
 
-	return s.client.do(ctx, req, nil)
+	keyspace := &Keyspace{}
+	if err := s.client.do(ctx, req, keyspace); err != nil {
+		return nil, err
+	}
+
+	return keyspace, nil
+}
+
+func (s *keyspacesService) LintExternal(ctx context.Context, lintReq *LintExternalKeyspaceRequest) (*LintExternalKeyspaceResponse, error) {
+	req, err := s.client.newRequest(http.MethodPost, keyspacesExternalLintAPIPath(lintReq.Organization, lintReq.Database, lintReq.Branch), lintReq)
+	if err != nil {
+		return nil, fmt.Errorf("error creating http request: %w", err)
+	}
+
+	resp := &LintExternalKeyspaceResponse{}
+	if err := s.client.do(ctx, req, resp); err != nil {
+		return nil, err
+	}
+
+	return resp, nil
+}
+
+// Delete deletes a keyspace from a branch.
+func (s *keyspacesService) Delete(ctx context.Context, deleteReq *DeleteKeyspaceRequest) (*KeyspaceDeletionRequest, error) {
+	req, err := s.client.newRequest(http.MethodDelete, keyspaceAPIPath(deleteReq.Organization, deleteReq.Database, deleteReq.Branch, deleteReq.Keyspace), nil)
+	if err != nil {
+		return nil, fmt.Errorf("error creating http request: %w", err)
+	}
+
+	var kdr *KeyspaceDeletionRequest
+	if err := s.client.do(ctx, req, &kdr); err != nil {
+		return nil, err
+	}
+
+	return kdr, nil
 }
 
 // VSchema returns the VSchema for a keyspace in a branch
@@ -346,6 +490,14 @@ func (s *keyspacesService) CancelResize(ctx context.Context, cancelReq *CancelKe
 
 func keyspacesAPIPath(org, db, branch string) string {
 	return path.Join(databaseBranchAPIPath(org, db, branch), "keyspaces")
+}
+
+func keyspacesExternalAPIPath(org, db, branch string) string {
+	return path.Join(keyspacesAPIPath(org, db, branch), "external")
+}
+
+func keyspacesExternalLintAPIPath(org, db, branch string) string {
+	return path.Join(keyspacesExternalAPIPath(org, db, branch), "lint")
 }
 
 func keyspaceAPIPath(org, db, branch, keyspace string) string {

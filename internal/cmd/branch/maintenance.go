@@ -9,26 +9,32 @@ import (
 	"github.com/spf13/cobra"
 )
 
-// MaintenanceCmd groups the maintenance commands for a Postgres branch.
+// MaintenanceCmd groups the maintenance commands for a Postgres or Neki branch.
 func MaintenanceCmd(ch *cmdutil.Helper) *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "maintenance <command>",
-		Short: "Run maintenance for a Postgres branch",
-		Long: `Manage maintenance for a Postgres branch.
+		Short: "Manage maintenance for a Postgres or Neki branch",
+		Long: `Manage maintenance for a Postgres or Neki branch.
 
-PlanetScale upgrades a branch's image in emergencies, such as patching security
-issues, or when you initiate the upgrade yourself. 'maintenance run' initiates
-one.
+'pscale branch maintenance run' upgrades a branch to the latest image now.
+
+PlanetScale schedules maintenance that restarts Postgres, such as security
+fixes and image updates, in each Postgres branch's weekly maintenance window,
+with at least 7 days' notice. Use 'pscale branch maintenance window' to see or
+change the window, and 'pscale branch maintenance event' to see and reschedule
+upcoming maintenance.
 
 See https://planetscale.com/docs/postgres/operations-philosophy`,
 	}
 
 	cmd.AddCommand(MaintenanceRunCmd(ch))
+	cmd.AddCommand(MaintenanceWindowCmd(ch))
+	cmd.AddCommand(MaintenanceEventCmd(ch))
 
 	return cmd
 }
 
-// MaintenanceRunCmd starts a maintenance run for a Postgres branch.
+// MaintenanceRunCmd starts a maintenance run for a Postgres or Neki branch.
 func MaintenanceRunCmd(ch *cmdutil.Helper) *cobra.Command {
 	var flags struct {
 		updatePostgresMinorVersion bool
@@ -36,13 +42,13 @@ func MaintenanceRunCmd(ch *cmdutil.Helper) *cobra.Command {
 
 	cmd := &cobra.Command{
 		Use:   "run <database> <branch>",
-		Short: "Run maintenance for a Postgres branch now (Postgres only)",
-		Long: `Run maintenance for a Postgres branch, updating it to the latest available
-image. Postgres only.
+		Short: "Run maintenance for a Postgres or Neki branch now",
+		Long: `Run maintenance for a Postgres or Neki branch, updating it to the latest
+available image. Vitess (MySQL) databases are not supported.
 
 This is how regular version bumps, bugfixes, and quality-of-life improvements
-reach a branch. PlanetScale otherwise upgrades images only in emergencies, such
-as patching security issues.
+reach a branch right away. On Postgres, PlanetScale also schedules some updates
+in the branch's maintenance window (see 'pscale branch maintenance event').
 
 The upgrade is applied to the replicas first, followed by a switchover from the
 old primary to an upgraded replica. That failover leads to a short period of
@@ -67,7 +73,7 @@ See https://planetscale.com/docs/postgres/operations-philosophy`,
 				return err
 			}
 
-			if err := cmdutil.RequirePostgresDatabase(ctx, client, ch.Config.Organization, database, "Maintenance runs"); err != nil {
+			if err := cmdutil.RequirePostgresOrNekiDatabase(ctx, client, ch.Config.Organization, database, "Maintenance runs"); err != nil {
 				return err
 			}
 
@@ -101,8 +107,9 @@ See https://planetscale.com/docs/postgres/operations-philosophy`,
 			}
 
 			return ch.Printer.PrintResource(map[string]string{
-				"result": "maintenance started",
-				"branch": branch,
+				"result":   "maintenance started",
+				"database": database,
+				"branch":   branch,
 			})
 		},
 	}

@@ -5,6 +5,7 @@ import (
 	"context"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/planetscale/cli/internal/cmdutil"
 	"github.com/planetscale/cli/internal/config"
@@ -79,8 +80,20 @@ func TestDatabase_CreateCmdWithWaitPrintsReadyDatabase(t *testing.T) {
 
 	org := "planetscale"
 	db := "planetscale"
-	pending := &ps.Database{Name: db, State: ps.DatabasePending}
-	ready := &ps.Database{Name: db, State: ps.DatabaseReady}
+	createdAt := time.Date(2026, 8, 11, 23, 21, 50, 0, time.UTC)
+	readyAt := createdAt.Add(time.Minute)
+	pending := &ps.Database{
+		Name:      db,
+		State:     ps.DatabasePending,
+		CreatedAt: createdAt,
+		UpdatedAt: createdAt,
+	}
+	ready := &ps.Database{
+		Name:      db,
+		State:     ps.DatabaseReady,
+		CreatedAt: createdAt,
+		UpdatedAt: readyAt,
+	}
 
 	svc := &mock.DatabaseService{
 		CreateFn: func(_ context.Context, _ *ps.CreateDatabaseRequest) (*ps.Database, error) {
@@ -315,7 +328,7 @@ func TestDatabase_CreateCmdWithStorageMySQLError(t *testing.T) {
 	err := cmd.Execute()
 
 	c.Assert(err, qt.IsNotNil)
-	c.Assert(err, qt.ErrorMatches, ".*only supported for PostgreSQL.*")
+	c.Assert(err, qt.ErrorMatches, ".*only supported for Postgres or Neki.*")
 	c.Assert(svc.CreateFnInvoked, qt.IsFalse)
 }
 
@@ -397,6 +410,7 @@ func TestDatabase_CreateCmdPostgresWithMajorVersion(t *testing.T) {
 			c.Assert(req.Region, qt.Equals, "us-east")
 			c.Assert(req.Kind, qt.Equals, ps.DatabaseEnginePostgres)
 			c.Assert(req.MajorVersion, qt.Equals, "17")
+			c.Assert(req.MinorVersion, qt.Equals, "")
 
 			return res, nil
 		},
@@ -429,6 +443,81 @@ func TestDatabase_CreateCmdPostgresWithMajorVersion(t *testing.T) {
 	c.Assert(err, qt.IsNil)
 	c.Assert(svc.CreateFnInvoked, qt.IsTrue)
 	c.Assert(buf.String(), qt.JSONEquals, res)
+}
+
+func TestDatabase_CreateCmdNekiWithVersion(t *testing.T) {
+	c := qt.New(t)
+
+	var buf bytes.Buffer
+	format := printer.JSON
+	p := printer.NewPrinter(&format)
+	p.SetResourceOutput(&buf)
+
+	org := "planetscale"
+	db := "planetscale"
+
+	res := &ps.Database{Name: "foo"}
+
+	svc := &mock.DatabaseService{
+		CreateFn: func(ctx context.Context, req *ps.CreateDatabaseRequest) (*ps.Database, error) {
+			c.Assert(req.Organization, qt.Equals, org)
+			c.Assert(req.Name, qt.Equals, db)
+			c.Assert(req.Region, qt.Equals, "us-east")
+			c.Assert(req.Kind, qt.Equals, ps.DatabaseEngineNeki)
+			c.Assert(req.MajorVersion, qt.Equals, "19")
+			c.Assert(req.MinorVersion, qt.Equals, "0")
+
+			return res, nil
+		},
+	}
+
+	ch := &cmdutil.Helper{
+		Printer: p,
+		Config: &config.Config{
+			Organization: org,
+		},
+		Client: func() (*ps.Client, error) {
+			return &ps.Client{
+				Databases: svc,
+				Organizations: &mock.OrganizationsService{
+					GetFn: func(ctx context.Context, request *ps.GetOrganizationRequest) (*ps.Organization, error) {
+						return &ps.Organization{
+							RemainingFreeDatabases: 1,
+							Name:                   request.Organization,
+						}, nil
+					},
+				},
+			}, nil
+		},
+	}
+
+	cmd := CreateCmd(ch)
+	cmd.SetArgs([]string{db, "--region", "us-east", "--engine", "neki", "--major-version", "19", "--minor-version", "0"})
+	err := cmd.Execute()
+
+	c.Assert(err, qt.IsNil)
+	c.Assert(svc.CreateFnInvoked, qt.IsTrue)
+	c.Assert(buf.String(), qt.JSONEquals, res)
+}
+
+func TestDatabase_CreateCmdRejectsUnsupportedMinorVersion(t *testing.T) {
+	tests := []struct {
+		name string
+		args []string
+		want string
+	}{
+		{"missing major", []string{"--engine", "neki"}, "--major-version is required with --minor-version"},
+		{"PostgreSQL", []string{"--engine", "postgresql", "--major-version", "18"}, "--minor-version is only supported for Neki databases"},
+		{"Vitess", []string{"--major-version", "18"}, "--minor-version is only supported for Neki databases"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			c := qt.New(t)
+			cmd := CreateCmd(&cmdutil.Helper{Config: &config.Config{}})
+			cmd.SetArgs(append([]string{"db", "--minor-version", "3"}, tt.args...))
+			c.Assert(cmd.Execute(), qt.ErrorMatches, tt.want)
+		})
+	}
 }
 
 func TestDatabase_CreateCmdCloudflareBilling(t *testing.T) {
@@ -582,5 +671,102 @@ func TestDatabase_CreateCmdCloudflareFlagHidden(t *testing.T) {
 	c.Assert(flag.Hidden, qt.IsTrue)
 	for _, removed := range []string{"cloudflare-account-id", "cloudflare-timestamp", "cloudflare-signature"} {
 		c.Assert(cmd.Flags().Lookup(removed), qt.IsNil)
+	}
+}
+
+const testEncryptionKeyID = "arn:aws:kms:us-east-1:123456789012:key/mrk-1234abcd12ab34cd56ef1234567890ab"
+
+func TestDatabase_CreateCmdWithEncryptionKey(t *testing.T) {
+	c := qt.New(t)
+
+	var buf bytes.Buffer
+	format := printer.JSON
+	p := printer.NewPrinter(&format)
+	p.SetResourceOutput(&buf)
+
+	svc := &mock.DatabaseService{
+		CreateFn: func(ctx context.Context, req *ps.CreateDatabaseRequest) (*ps.Database, error) {
+			c.Assert(req.Kind, qt.Equals, ps.DatabaseEnginePostgres)
+			c.Assert(req.EncryptionKeyID, qt.Equals, testEncryptionKeyID)
+
+			return &ps.Database{Name: req.Name, Kind: req.Kind, EncryptionKeyID: req.EncryptionKeyID}, nil
+		},
+	}
+
+	ch := &cmdutil.Helper{
+		Printer: p,
+		Config:  &config.Config{Organization: "planetscale"},
+		Client: func() (*ps.Client, error) {
+			return &ps.Client{Databases: svc}, nil
+		},
+	}
+
+	cmd := CreateCmd(ch)
+	cmd.SetArgs([]string{"pg-db", "--region", "us-east", "--engine", "postgres", "--encryption-key-id", " " + testEncryptionKeyID + "\n"})
+	err := cmd.Execute()
+
+	c.Assert(err, qt.IsNil)
+	c.Assert(svc.CreateFnInvoked, qt.IsTrue)
+	c.Assert(buf.String(), qt.Contains, `"encryption_key_id": "`+testEncryptionKeyID+`"`)
+	c.Assert(cmd.Flags().Lookup("encryption-key-id").Hidden, qt.IsTrue)
+}
+
+func TestDatabase_CreateCmdEncryptionKeyErrors(t *testing.T) {
+	tests := []struct {
+		name    string
+		args    []string
+		wantErr string
+	}{
+		{
+			name:    "mysql",
+			args:    []string{"--encryption-key-id", testEncryptionKeyID},
+			wantErr: ".*only supported for Postgres databases.*",
+		},
+		{
+			name:    "neki",
+			args:    []string{"--engine", "neki", "--encryption-key-id", testEncryptionKeyID},
+			wantErr: ".*only supported for Postgres databases.*",
+		},
+		{
+			name:    "empty",
+			args:    []string{"--engine", "postgresql", "--encryption-key-id", ""},
+			wantErr: ".*--encryption-key-id cannot be empty.*",
+		},
+		{
+			name:    "whitespace",
+			args:    []string{"--engine", "postgresql", "--encryption-key-id", "  "},
+			wantErr: ".*--encryption-key-id cannot be empty.*",
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			c := qt.New(t)
+
+			format := printer.JSON
+			p := printer.NewPrinter(&format)
+			p.SetResourceOutput(&bytes.Buffer{})
+
+			svc := &mock.DatabaseService{
+				CreateFn: func(ctx context.Context, req *ps.CreateDatabaseRequest) (*ps.Database, error) {
+					return &ps.Database{Name: req.Name}, nil
+				},
+			}
+
+			ch := &cmdutil.Helper{
+				Printer: p,
+				Config:  &config.Config{Organization: "planetscale"},
+				Client: func() (*ps.Client, error) {
+					return &ps.Client{Databases: svc}, nil
+				},
+			}
+
+			cmd := CreateCmd(ch)
+			cmd.SetArgs(append([]string{"db", "--region", "us-east"}, tt.args...))
+			err := cmd.Execute()
+
+			c.Assert(err, qt.ErrorMatches, tt.wantErr)
+			c.Assert(svc.CreateFnInvoked, qt.IsFalse)
+		})
 	}
 }

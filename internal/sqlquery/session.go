@@ -16,7 +16,7 @@ import (
 // the connection and clean up the ephemeral credentials.
 type Session struct {
 	// Kind is the database kind as reported by the API: "mysql",
-	// "postgresql", or "horizon".
+	// "postgresql", "horizon", or "neki".
 	Kind string
 
 	db      *sql.DB
@@ -63,6 +63,9 @@ func NewSession(ctx context.Context, ch *cmdutil.Helper, opts Options) (*Session
 	if !dbBranch.Ready {
 		return nil, fmt.Errorf("database branch is not ready yet")
 	}
+	if err := validateEngineOptions(dbInfo.Kind, opts); err != nil {
+		return nil, err
+	}
 
 	var db *sql.DB
 	var cleanup func()
@@ -70,12 +73,12 @@ func NewSession(ctx context.Context, ch *cmdutil.Helper, opts Options) (*Session
 	switch string(dbInfo.Kind) {
 	case "mysql":
 		db, cleanup, err = openMySQL(ctx, ch, opts, role)
-	case "postgresql", "horizon":
+	case "postgresql", "horizon", "neki":
 		pgDB := opts.PostgresDB
 		if pgDB == "" {
 			pgDB = "postgres"
 		}
-		db, cleanup, err = openPostgres(ctx, ch, opts, pgDB, role)
+		db, cleanup, err = openPostgres(ctx, ch, opts, pgDB, role, dbInfo.Kind)
 	default:
 		return nil, fmt.Errorf("unsupported database kind %q", dbInfo.Kind)
 	}

@@ -15,6 +15,7 @@ import (
 	"sync"
 
 	"github.com/hashicorp/go-cleanhttp"
+	"github.com/planetscale/cli/internal/dpop"
 	"golang.org/x/oauth2"
 )
 
@@ -49,36 +50,51 @@ type Client struct {
 	// base URL for the API
 	baseURL *url.URL
 
-	AuditLogs                AuditLogsService
-	AuthAttemptExports       AuthAttemptExportsService
-	BackupPolicies           BackupPoliciesService
-	Backups                  BackupsService
-	BranchInfrastructure     BranchInfrastructureService
-	BranchMaintenance        BranchMaintenanceService
-	D1ImportNotifications    D1ImportNotificationsService
-	DatabaseBranches         DatabaseBranchesService
-	Databases                DatabasesService
-	DataImports              DataImportsService
-	DeployRequests           DeployRequestsService
-	Invoices                 InvoicesService
-	Keyspaces                KeyspacesService
-	LookupVindex             LookupVindexService
-	MaintenanceSchedules     MaintenanceSchedulesService
-	Materialize              MaterializeService
-	Metrics                  MetricsService
-	MoveTables               MoveTablesService
-	Organizations            OrganizationsService
-	OrganizationSSO          OrganizationSSOService
-	Passwords                PasswordsService
-	PaymentMethods           BillingPaymentMethodsService
-	PaymentMethodSetups      BillingPaymentMethodSetupsService
-	PlannedReparentShard     PlannedReparentShardService
-	PostgresBranches         PostgresBranchesService
-	PostgresBouncers         PostgresBouncersService
-	PostgresCIDRs            PostgresCIDRsService
+	AuditLogs                      AuditLogsService
+	AuthAttemptExports             AuthAttemptExportsService
+	AuthAttempts                   AuthAttemptsService
+	ApprovalRequests               ApprovalRequestsService
+	BackupPolicies                 BackupPoliciesService
+	Backups                        BackupsService
+	BranchInfrastructure           BranchInfrastructureService
+	BranchMaintenance              BranchMaintenanceService
+	D1ImportNotifications          D1ImportNotificationsService
+	DatabaseBranches               DatabaseBranchesService
+	Databases                      DatabasesService
+	DeployRequests                 DeployRequestsService
+	Events                         EventsService
+	InsightsAgent                  InsightsAgentService
+	Invoices                       InvoicesService
+	Keyspaces                      KeyspacesService
+	Logs                           LogsService
+	LookupVindex                   LookupVindexService
+	MaintenanceEvents              MaintenanceEventsService
+	MaintenanceSchedules           MaintenanceSchedulesService
+	Materialize                    MaterializeService
+	Metrics                        MetricsService
+	MoveTables                     MoveTablesService
+	NekiAdmins                     NekiAdminsService
+	NekiChanges                    NekiChangesService
+	NekiExternalShards             NekiExternalShardsService
+	NekiRouters                    NekiRoutersService
+	NekiSidecars                   NekiSidecarsService
+	NekiShardConfigurationProfiles NekiShardConfigurationProfilesService
+	NekiShards                     NekiShardsService
+	Organizations                  OrganizationsService
+	OrganizationSSO                OrganizationSSOService
+	Passwords                      PasswordsService
+	PaymentMethods                 BillingPaymentMethodsService
+	PaymentMethodSetups            BillingPaymentMethodSetupsService
+	PlannedReparentShard           PlannedReparentShardService
+	PostgresBranches               PostgresBranchesService
+	PostgresBouncers               PostgresBouncersService
+	PostgresCIDRs                  PostgresCIDRsService
+	PostgresDedicatedReadReplicas  PostgresDedicatedReadReplicasService
+	// Deprecated: use PostgresDedicatedReadReplicas.
 	PostgresReadOnlyReplicas PostgresReadOnlyReplicasService
 	PostgresRoles            PostgresRolesService
 	PostgresSwitchovers      PostgresSwitchoversService
+	PostgresVersions         PostgresVersionsService
 	Processlist              ProcesslistService
 	QueryInsights            QueryInsightsService
 	QueryPatterns            QueryPatternsService
@@ -88,8 +104,10 @@ type Client struct {
 	ServiceTokens            ServiceTokenService
 	TrafficBudgets           TrafficBudgetsService
 	TrafficRules             TrafficRulesService
+	Users                    UsersService
 	VDiff                    VDiffService
 	Vtctld                   VtctldService
+	OIDCTrusts               OIDCTrustsService
 	Webhooks                 WebhooksService
 	Workflows                WorkflowsService
 }
@@ -127,6 +145,16 @@ func WithStartingAfter(startingAfter string) ListOption {
 	}
 }
 
+// WithEndingBefore returns a ListOption that sets the "ending_before" URL parameter.
+func WithEndingBefore(endingBefore string) ListOption {
+	return func(opt *ListOptions) error {
+		if endingBefore != "" {
+			opt.URLValues.Set("ending_before", endingBefore)
+		}
+		return nil
+	}
+}
+
 // WithLimit returns a ListOption that sets the "limit" URL parameter.
 func WithLimit(limit int) ListOption {
 	return func(opt *ListOptions) error {
@@ -146,10 +174,26 @@ func WithRates() ListOption {
 	}
 }
 
+// WithExternal returns a ListOption that sets the "external" URL parameter.
+func WithExternal() ListOption {
+	return func(opt *ListOptions) error {
+		opt.URLValues.Set("external", "true")
+		return nil
+	}
+}
+
 // WithPostgreSQL returns a ListOption that sets the "postgresql" URL parameter.
 func WithPostgreSQL() ListOption {
 	return func(opt *ListOptions) error {
 		opt.URLValues.Set("postgresql", "true")
+		return nil
+	}
+}
+
+// WithNeki returns a ListOption that sets the "engine" URL parameter to neki.
+func WithNeki() ListOption {
+	return func(opt *ListOptions) error {
+		opt.URLValues.Set("engine", "neki")
 		return nil
 	}
 }
@@ -274,6 +318,17 @@ func WithAccessToken(token string) ClientOption {
 	}
 }
 
+// WithDPoPAccessToken configures a client with an access token bound to a DPoP key.
+func WithDPoPAccessToken(token string, key *dpop.Key) ClientOption {
+	return func(c *Client) error {
+		if token == "" {
+			return errors.New("missing access token")
+		}
+		c.client.Transport = NewDPoPTransport(c.client.Transport, token, key)
+		return nil
+	}
+}
+
 // WithServiceToken configures a client with the given PlanetScale Service Token
 func WithServiceToken(name, token string) ClientOption {
 	return func(c *Client) error {
@@ -329,9 +384,11 @@ func NewClient(opts ...ClientOption) (*Client, error) {
 	// net/http only strips Authorization from Request.Header on cross-host
 	// redirects, so without this policy a 3xx Location to another host would
 	// re-send credentials. Match the exact-host guard used by pscale api.
-	c.client.CheckRedirect = makeSameHostCheckRedirect(c.baseURL.Hostname())
+	c.client.CheckRedirect = SameHostCheckRedirect(c.baseURL.Hostname())
 
 	c.AuditLogs = &auditlogsService{client: c}
+	c.AuthAttempts = &authAttemptsService{client: c}
+	c.ApprovalRequests = &approvalRequestsService{client: c}
 	c.AuthAttemptExports = &authAttemptExportsService{client: c}
 	c.BackupPolicies = &backupPoliciesService{client: c}
 	c.Backups = &backupsService{client: c}
@@ -340,15 +397,25 @@ func NewClient(opts ...ClientOption) (*Client, error) {
 	c.D1ImportNotifications = &d1ImportNotificationsService{client: c}
 	c.DatabaseBranches = &databaseBranchesService{client: c}
 	c.Databases = &databasesService{client: c}
-	c.DataImports = &dataImportsService{client: c}
 	c.DeployRequests = &deployRequestsService{client: c}
+	c.Events = &eventsService{client: c}
+	c.InsightsAgent = &insightsAgentService{client: c}
 	c.Invoices = &invoicesService{client: c}
 	c.Keyspaces = &keyspacesService{client: c}
+	c.Logs = &logsService{client: c}
 	c.LookupVindex = &lookupVindexService{client: c}
+	c.MaintenanceEvents = &maintenanceEventsService{client: c}
 	c.MaintenanceSchedules = &maintenanceSchedulesService{client: c}
 	c.Materialize = &materializeService{client: c}
 	c.Metrics = &metricsService{client: c}
 	c.MoveTables = &moveTablesService{client: c}
+	c.NekiAdmins = &nekiAdminsService{client: c}
+	c.NekiChanges = &nekiChangesService{client: c}
+	c.NekiExternalShards = &nekiExternalShardsService{client: c}
+	c.NekiRouters = &nekiRoutersService{client: c}
+	c.NekiSidecars = &nekiSidecarsService{client: c}
+	c.NekiShardConfigurationProfiles = &nekiShardConfigurationProfilesService{client: c}
+	c.NekiShards = &nekiShardsService{client: c}
 	c.Organizations = &organizationsService{client: c}
 	c.OrganizationSSO = &organizationSSOService{client: c}
 	c.Passwords = &passwordsService{client: c}
@@ -358,9 +425,12 @@ func NewClient(opts ...ClientOption) (*Client, error) {
 	c.PostgresBranches = &postgresBranchesService{client: c}
 	c.PostgresBouncers = &postgresBouncersService{client: c}
 	c.PostgresCIDRs = &postgresCIDRsService{client: c}
-	c.PostgresReadOnlyReplicas = &postgresReadOnlyReplicasService{client: c}
+	postgresDedicatedReadReplicas := &postgresDedicatedReadReplicasService{client: c}
+	c.PostgresDedicatedReadReplicas = postgresDedicatedReadReplicas
+	c.PostgresReadOnlyReplicas = postgresDedicatedReadReplicas
 	c.PostgresRoles = &postgresRolesService{client: c}
 	c.PostgresSwitchovers = &postgresSwitchoversService{client: c}
+	c.PostgresVersions = &postgresVersionsService{client: c}
 	c.Processlist = &processlistService{client: c}
 	c.QueryInsights = &queryInsightsService{client: c}
 	c.QueryPatterns = &queryPatternsService{client: c}
@@ -370,8 +440,10 @@ func NewClient(opts ...ClientOption) (*Client, error) {
 	c.ServiceTokens = &serviceTokenService{client: c}
 	c.TrafficBudgets = &trafficBudgetsService{client: c}
 	c.TrafficRules = &trafficRulesService{client: c}
+	c.Users = &usersService{client: c}
 	c.VDiff = &vdiffService{client: c}
 	c.Vtctld = &vtctldService{client: c}
+	c.OIDCTrusts = &oidcTrustsService{client: c}
 	c.Webhooks = &webhooksService{client: c}
 	c.Workflows = &workflowsService{client: c}
 
@@ -397,7 +469,14 @@ func (c *Client) doWithHeaders(ctx context.Context, req *http.Request, v interfa
 // handleResponse makes an HTTP request and populates the given struct v from
 // the response.  This is meant for internal testing and shouldn't be used
 // directly. Instead please use `Client.do`.
-func (c *Client) handleResponse(ctx context.Context, res *http.Response, v interface{}) error {
+func (c *Client) handleResponse(ctx context.Context, res *http.Response, v interface{}) (retErr error) {
+	defer func() {
+		var apiErr *Error
+		if res.StatusCode >= 400 && errors.As(retErr, &apiErr) {
+			apiErr.HTTPStatus = res.StatusCode
+		}
+	}()
+
 	out, err := io.ReadAll(res.Body)
 	if err != nil {
 		return err
@@ -663,12 +742,37 @@ func (t *serviceTokenTransport) RoundTrip(req *http.Request) (*http.Response, er
 	return t.rt.RoundTrip(req)
 }
 
-// makeSameHostCheckRedirect refuses redirects whose hostname differs from the
+// NewDPoPTransport sends token with the DPoP scheme and a new proof on every request.
+func NewDPoPTransport(rt http.RoundTripper, token string, key *dpop.Key) http.RoundTripper {
+	if rt == nil {
+		rt = http.DefaultTransport
+	}
+	return &dpopTransport{rt: rt, token: token, key: key}
+}
+
+type dpopTransport struct {
+	rt    http.RoundTripper
+	token string
+	key   *dpop.Key
+}
+
+func (t *dpopTransport) RoundTrip(req *http.Request) (*http.Response, error) {
+	proof, err := t.key.Proof(req.Method, req.URL.String(), t.token)
+	if err != nil {
+		return nil, err
+	}
+	req = req.Clone(req.Context())
+	req.Header.Set("Authorization", "DPoP "+t.token)
+	req.Header.Set("DPoP", proof)
+	return t.rt.RoundTrip(req)
+}
+
+// SameHostCheckRedirect returns a CheckRedirect func that refuses redirects whose hostname differs from the
 // configured API host. Returning http.ErrUseLastResponse stops the credential-
 // bearing client before RoundTrip can attach Authorization to the new host.
 // Sibling subdomains (evil.example.com vs api.example.com) are treated as
 // different hosts.
-func makeSameHostCheckRedirect(apiHost string) func(req *http.Request, via []*http.Request) error {
+func SameHostCheckRedirect(apiHost string) func(req *http.Request, via []*http.Request) error {
 	apiHost = strings.ToLower(apiHost)
 	return func(req *http.Request, via []*http.Request) error {
 		if len(via) >= 10 {
@@ -697,6 +801,10 @@ type Error struct {
 	// APICode is the raw code from the API error JSON body (e.g.
 	// "schema_mutation_blocked"). Empty when the response had no code field.
 	APICode string
+
+	// HTTPStatus is the error response's status code, or 0 if there was no
+	// HTTP error response.
+	HTTPStatus int
 
 	// Meta contains additional information depending on the error code. As an
 	// example, if the Code is "ErrResponseMalformed", the map will be: ["body"]

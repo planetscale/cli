@@ -224,7 +224,7 @@ func notifyImportFailure(api NotifyAPIConfig, org, database, branch, migrationID
 
 func formatNotifyError(err error, verifyResult *VerifyResult) string {
 	if errors.Is(err, context.Canceled) {
-		return "[IMPORT_FAILED] import cancelled"
+		return "[IMPORT_FAILED] import cancelled by interrupt"
 	}
 	if errors.Is(err, context.DeadlineExceeded) {
 		return "[IMPORT_FAILED] import timed out"

@@ -9,8 +9,9 @@ import (
 	"time"
 )
 
-// PostgresRole represents a PostgreSQL role in PlanetScale.
+// PostgresRole represents a Postgres or Neki role in PlanetScale.
 type PostgresRole struct {
+	Type            string     `json:"type"`
 	ID              string     `json:"id"`
 	Name            string     `json:"name"`
 	AccessHostURL   string     `json:"access_host_url"`
@@ -18,11 +19,13 @@ type PostgresRole struct {
 	Password        string     `json:"password"`
 	Actor           Actor      `json:"actor"`
 	Username        string     `json:"username"`
+	Options         string     `json:"options,omitempty"`
 	WithReplication bool       `json:"with_replication"`
 	CreatedAt       time.Time  `json:"created_at"`
 	DisabledAt      *time.Time `json:"disabled_at"`
 	ExpiresAt       *time.Time `json:"expires_at"`
 	Expired         bool       `json:"expired"`
+	Ready           bool       `json:"ready"`
 }
 
 type postgresRolesResponse struct {
@@ -38,13 +41,17 @@ type ListPostgresRolesRequest struct {
 
 // GetPostgresRoleRequest encapsulates the request for getting a specific role for a given database branch.
 type GetPostgresRoleRequest struct {
-	Organization    string
-	Database        string
-	Branch          string
-	RoleId          string
-	Replica         bool
+	Organization         string
+	Database             string
+	Branch               string
+	RoleId               string
+	Replica              bool
+	DedicatedReadReplica string
+	// Deprecated: use DedicatedReadReplica. DedicatedReadReplica takes precedence when both are set.
 	ReadOnlyReplica string
 	Bouncer         string
+	Router          string
+	Shard           string
 }
 
 // CreatePostgresRoleRequest encapsulates the request for creating role credentials for a database branch.
@@ -205,11 +212,21 @@ func (p *postgresRolesService) Get(ctx context.Context, getReq *GetPostgresRoleR
 	if getReq.Replica {
 		query.Set("replica", "true")
 	}
-	if getReq.ReadOnlyReplica != "" {
-		query.Set("read_only_replica", getReq.ReadOnlyReplica)
+	dedicatedReadReplica := getReq.DedicatedReadReplica
+	if dedicatedReadReplica == "" {
+		dedicatedReadReplica = getReq.ReadOnlyReplica
+	}
+	if dedicatedReadReplica != "" {
+		query.Set("read_only_replica", dedicatedReadReplica)
 	}
 	if getReq.Bouncer != "" {
 		query.Set("bouncer", getReq.Bouncer)
+	}
+	if getReq.Router != "" {
+		query.Set("router", getReq.Router)
+	}
+	if getReq.Shard != "" {
+		query.Set("shard", getReq.Shard)
 	}
 
 	req, err := p.client.newRequest(http.MethodGet, pathStr, nil, WithQueryParams(query))

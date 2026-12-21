@@ -22,6 +22,9 @@ type DeployRequestsService struct {
 	AutoDeleteBranchFn        func(context.Context, *ps.AutoDeleteBranchRequest) (*ps.DeployRequest, error)
 	AutoDeleteBranchFnInvoked bool
 
+	AggressiveCutoverFn        func(context.Context, *ps.DeployRequestAggressiveCutoverRequest) (*ps.DeployRequest, error)
+	AggressiveCutoverFnInvoked bool
+
 	CancelFn        func(context.Context, *ps.CancelDeployRequestRequest) (*ps.DeployRequest, error)
 	CancelFnInvoked bool
 
@@ -48,6 +51,9 @@ type DeployRequestsService struct {
 
 	RevertDeployFn        func(context.Context, *ps.RevertDeployRequestRequest) (*ps.DeployRequest, error)
 	RevertDeployFnInvoked bool
+
+	RetryFailedOperationsFn        func(context.Context, *ps.RetryFailedOperationsRequest) (*ps.DeployRequest, error)
+	RetryFailedOperationsFnInvoked bool
 
 	SkipRevertDeployFn        func(context.Context, *ps.SkipRevertDeployRequestRequest) (*ps.DeployRequest, error)
 	SkipRevertDeployFnInvoked bool
@@ -102,6 +108,11 @@ func (d *DeployRequestsService) AutoDeleteBranch(ctx context.Context, req *ps.Au
 	return d.AutoDeleteBranchFn(ctx, req)
 }
 
+func (d *DeployRequestsService) AggressiveCutover(ctx context.Context, req *ps.DeployRequestAggressiveCutoverRequest) (*ps.DeployRequest, error) {
+	d.AggressiveCutoverFnInvoked = true
+	return d.AggressiveCutoverFn(ctx, req)
+}
+
 func (d *DeployRequestsService) CancelDeploy(ctx context.Context, req *ps.CancelDeployRequestRequest) (*ps.DeployRequest, error) {
 	d.CancelFnInvoked = true
 	return d.CancelFn(ctx, req)
@@ -145,6 +156,11 @@ func (d *DeployRequestsService) List(ctx context.Context, req *ps.ListDeployRequ
 func (d *DeployRequestsService) RevertDeploy(ctx context.Context, req *ps.RevertDeployRequestRequest) (*ps.DeployRequest, error) {
 	d.RevertDeployFnInvoked = true
 	return d.RevertDeployFn(ctx, req)
+}
+
+func (d *DeployRequestsService) RetryFailedOperations(ctx context.Context, req *ps.RetryFailedOperationsRequest) (*ps.DeployRequest, error) {
+	d.RetryFailedOperationsFnInvoked = true
+	return d.RetryFailedOperationsFn(ctx, req)
 }
 
 func (d *DeployRequestsService) SkipRevertDeploy(ctx context.Context, req *ps.SkipRevertDeployRequestRequest) (*ps.DeployRequest, error) {

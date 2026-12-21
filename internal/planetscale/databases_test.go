@@ -529,6 +529,7 @@ func TestDatabases_UpdateSettings(t *testing.T) {
 		c.Assert(body["migration_framework"], qt.Equals, framework)
 		c.Assert(body["migration_table_name"], qt.Equals, tableName)
 		c.Assert(body["production_branch_web_console"], qt.Equals, disabled)
+		c.Assert(body["multiple_admins_required_for_deletion"], qt.Equals, requireApproval)
 
 		w.WriteHeader(200)
 		out := `{
@@ -559,19 +560,20 @@ func TestDatabases_UpdateSettings(t *testing.T) {
 
 	ctx := context.Background()
 	db, err := client.Databases.UpdateSettings(ctx, &UpdateDatabaseSettingsRequest{
-		Organization:               testOrg,
-		Database:                   testDatabase,
-		NewName:                    &newName,
-		DefaultBranch:              &defaultBranch,
-		RequireApprovalForDeploy:   &requireApproval,
-		RestrictBranchRegion:       &disabled,
-		AllowDataBranching:         &disabled,
-		AllowForeignKeyConstraints: &disabled,
-		AutomaticMigrations:        &disabled,
-		MigrationFramework:         &framework,
-		MigrationTableName:         &tableName,
-		InsightsRawQueries:         &insightsRaw,
-		ProductionBranchWebConsole: &disabled,
+		Organization:                      testOrg,
+		Database:                          testDatabase,
+		NewName:                           &newName,
+		DefaultBranch:                     &defaultBranch,
+		RequireApprovalForDeploy:          &requireApproval,
+		RestrictBranchRegion:              &disabled,
+		AllowDataBranching:                &disabled,
+		AllowForeignKeyConstraints:        &disabled,
+		AutomaticMigrations:               &disabled,
+		MigrationFramework:                &framework,
+		MigrationTableName:                &tableName,
+		InsightsRawQueries:                &insightsRaw,
+		ProductionBranchWebConsole:        &disabled,
+		MultipleAdminsRequiredForDeletion: &requireApproval,
 	})
 
 	c.Assert(err, qt.IsNil)
@@ -706,4 +708,49 @@ func TestDatabases_UpdateThrottler(t *testing.T) {
 	c.Assert(err, qt.IsNil)
 	c.Assert(throttler.Configurations, qt.HasLen, 1)
 	c.Assert(throttler.Configurations[0].Ratio, qt.Equals, float64(10))
+}
+
+func TestDatabases_CreateEncryptionKey(t *testing.T) {
+	const keyID = "arn:aws:kms:us-east-1:123456789012:key/mrk-1234abcd12ab34cd56ef1234567890ab"
+
+	tests := []struct {
+		name     string
+		keyID    string
+		response string
+	}{
+		{name: "set", keyID: keyID, response: `{"name":"planetscale-go-test-db","kind":"postgresql","encryption_key_id":"` + keyID + `"}`},
+		{name: "unset", response: `{"name":"planetscale-go-test-db","kind":"postgresql","encryption_key_id":null}`},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			c := qt.New(t)
+
+			var body map[string]any
+			ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				_ = json.NewDecoder(r.Body).Decode(&body)
+				_, _ = w.Write([]byte(tt.response))
+			}))
+			defer ts.Close()
+
+			client, err := NewClient(WithBaseURL(ts.URL))
+			c.Assert(err, qt.IsNil)
+
+			db, err := client.Databases.Create(t.Context(), &CreateDatabaseRequest{
+				Organization:    testOrg,
+				Name:            testDatabase,
+				Kind:            DatabaseEnginePostgres,
+				EncryptionKeyID: tt.keyID,
+			})
+
+			c.Assert(err, qt.IsNil)
+			c.Assert(db.EncryptionKeyID, qt.Equals, tt.keyID)
+			c.Assert(body["name"], qt.Equals, testDatabase)
+			sent, ok := body["encryption_key_id"]
+			c.Assert(ok, qt.Equals, tt.keyID != "")
+			if ok {
+				c.Assert(sent, qt.Equals, tt.keyID)
+			}
+		})
+	}
 }
