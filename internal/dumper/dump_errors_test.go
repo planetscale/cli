@@ -7,8 +7,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/planetscale/cli/internal/cmdutil"
 	qt "github.com/frankban/quicktest"
+	"github.com/planetscale/cli/internal/cmdutil"
 	"vitess.io/vitess/go/sqltypes"
 	querypb "vitess.io/vitess/go/vt/proto/query"
 )
