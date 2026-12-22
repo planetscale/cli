@@ -251,12 +251,12 @@ func writeMetaData(outdir string) error {
 }
 
 func (d *Dumper) dumpTableSchema(conn *Connection, database string, table string, views map[string]bool) error {
-	qr, err := conn.Fetch(fmt.Sprintf("SHOW CREATE TABLE %s.%s", quoteIdentifier(database), quoteIdentifier(table)))
+	rows, err := conn.Fetch(fmt.Sprintf("SHOW CREATE TABLE %s.%s", quoteIdentifier(database), quoteIdentifier(table)))
 	if err != nil {
 		return err
 	}
 
-	schema := qr.Rows[0][1].String() + ";\n"
+	schema := rows[0][1] + ";\n"
 
 	file, err := dumpOutputPath(d.cfg.Outdir, database, table, "-schema.sql")
 	if _, ok := views[table]; ok {
@@ -293,10 +293,6 @@ func (d *Dumper) dumpTable(ctx context.Context, conn *Connection, database strin
 		return err
 	}
 
-	if err := writer.Initialize(dumpCtx.fieldNames); err != nil {
-		return err
-	}
-
 	cursor, err := conn.StreamFetch(fmt.Sprintf("SELECT %s FROM %s.%s %s", strings.Join(dumpCtx.selfields, ", "), quoteIdentifier(database), quoteIdentifier(table), dumpCtx.where))
 	if err != nil {
 		return err
@@ -312,6 +308,15 @@ func (d *Dumper) dumpTable(ctx context.Context, conn *Connection, database strin
 			err = cerr
 		}
 	}()
+
+	columnTypes, err := cursor.ColumnTypes()
+	if err != nil {
+		return err
+	}
+
+	if err := writer.Initialize(dumpCtx.fieldNames, columnTypes); err != nil {
+		return err
+	}
 
 	var allBytes uint64
 	var allRows uint64
@@ -358,6 +363,10 @@ func (d *Dumper) dumpTable(ctx context.Context, conn *Connection, database strin
 
 			fileNo++
 		}
+	}
+
+	if err = cursor.Err(); err != nil {
+		return err
 	}
 
 	if err = writer.Close(d.cfg.Outdir, database, table, fileNo); err != nil {
@@ -432,14 +441,14 @@ func (d *Dumper) tableDumpContext(conn *Connection, table string) (*dumpContext,
 }
 
 func (d *Dumper) allTables(conn *Connection, database string) ([]string, error) {
-	qr, err := conn.Fetch(fmt.Sprintf("SHOW TABLES FROM %s", quoteIdentifier(database)))
+	rows, err := conn.Fetch(fmt.Sprintf("SHOW TABLES FROM %s", quoteIdentifier(database)))
 	if err != nil {
 		return nil, err
 	}
 
 	tables := make([]string, 0, 128)
-	for _, t := range qr.Rows {
-		tables = append(tables, t[0].String())
+	for _, t := range rows {
+		tables = append(tables, t[0])
 	}
 	return tables, nil
 }
@@ -450,41 +459,41 @@ func (d *Dumper) allViews(conn *Connection, database string) (map[string]bool, e
 		"\t\t\t WHERE TABLE_SCHEMA LIKE %s \n" +
 		"\t\t\t AND TABLE_TYPE = 'VIEW'\n" +
 		"\t\t\t"
-	qr, err := conn.Fetch(fmt.Sprintf(query, quoteStringLiteral(database)))
+	rows, err := conn.Fetch(fmt.Sprintf(query, quoteStringLiteral(database)))
 	if err != nil {
 		return nil, err
 	}
 
 	views := make(map[string]bool)
-	for _, t := range qr.Rows {
-		views[t[0].String()] = true
+	for _, t := range rows {
+		views[t[0]] = true
 	}
 	return views, nil
 }
 
 func (d *Dumper) allDatabases(conn *Connection) ([]string, error) {
-	qr, err := conn.Fetch("SHOW DATABASES")
+	rows, err := conn.Fetch("SHOW DATABASES")
 	if err != nil {
 		return nil, err
 	}
 
 	databases := make([]string, 0, 128)
-	for _, t := range qr.Rows {
-		databases = append(databases, t[0].String())
+	for _, t := range rows {
+		databases = append(databases, t[0])
 	}
 	return databases, nil
 }
 
 func (d *Dumper) filterDatabases(conn *Connection, filter *regexp.Regexp, invert bool) ([]string, error) {
-	qr, err := conn.Fetch("SHOW DATABASES")
+	rows, err := conn.Fetch("SHOW DATABASES")
 	if err != nil {
 		return nil, err
 	}
 
 	databases := make([]string, 0, 128)
-	for _, t := range qr.Rows {
-		if (!invert && filter.MatchString(t[0].String())) || (invert && !filter.MatchString(t[0].String())) {
-			databases = append(databases, t[0].String())
+	for _, t := range rows {
+		if (!invert && filter.MatchString(t[0])) || (invert && !filter.MatchString(t[0])) {
+			databases = append(databases, t[0])
 		}
 	}
 	return databases, nil
@@ -492,19 +501,19 @@ func (d *Dumper) filterDatabases(conn *Connection, filter *regexp.Regexp, invert
 
 // dumpableFieldNames returns a slice that contains valid field names for the dump.
 func (d *Dumper) dumpableFieldNames(conn *Connection, table string) ([]string, error) {
-	qr, err := conn.Fetch(fmt.Sprintf("SHOW FIELDS FROM %s", quoteIdentifier(table)))
+	rows, err := conn.Fetch(fmt.Sprintf("SHOW FIELDS FROM %s", quoteIdentifier(table)))
 	if err != nil {
 		return nil, err
 	}
 
-	fields := make([]string, 0, len(qr.Rows))
-	for _, t := range qr.Rows {
+	fields := make([]string, 0, len(rows))
+	for _, t := range rows {
 		if len(t) != 6 {
 			return nil, fmt.Errorf("error fetching fields, expecting to have 6 columns, have: %d", len(t))
 		}
 
-		name := t[0].String()
-		extra := t[5].String()
+		name := t[0]
+		extra := t[5]
 
 		// Can be either "VIRTUAL GENERATED" or "STORED GENERATED"
 		// https://dev.mysql.com/doc/refman/8.0/en/show-columns.html

@@ -1,11 +1,10 @@
 package dumper
 
 import (
+	"database/sql"
 	"encoding/json"
 	"fmt"
 	"strings"
-
-	"github.com/xelabs/go-mysqlstack/sqlparser/depends/sqltypes"
 )
 
 type jsonWriter struct {
@@ -22,18 +21,18 @@ func newJSONWriter(cfg *Config) *jsonWriter {
 	}
 }
 
-func (w *jsonWriter) Initialize(fieldNames []string) error {
+func (w *jsonWriter) Initialize(fieldNames []string, _ []string) error {
 	w.fieldNames = fieldNames
 	return nil
 }
 
-func (w *jsonWriter) WriteRow(row []sqltypes.Value) (int, error) {
+func (w *jsonWriter) WriteRow(row []sql.RawBytes) (int, error) {
 	rowMap := make(map[string]interface{})
 	for i, v := range row {
-		if v.Raw() == nil {
+		if v == nil {
 			rowMap[w.fieldNames[i]] = nil
 		} else {
-			rowMap[w.fieldNames[i]] = v.String()
+			rowMap[w.fieldNames[i]] = string(v)
 		}
 	}
 

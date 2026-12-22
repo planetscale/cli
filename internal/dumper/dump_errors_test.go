@@ -2,25 +2,29 @@ package dumper
 
 import (
 	"context"
+	"database/sql"
 	"errors"
-	"fmt"
+	"strings"
 	"testing"
 
 	"github.com/planetscale/cli/internal/cmdutil"
-	"github.com/xelabs/go-mysqlstack/driver"
-	querypb "github.com/xelabs/go-mysqlstack/sqlparser/depends/query"
-	"github.com/xelabs/go-mysqlstack/sqlparser/depends/sqltypes"
-	"github.com/xelabs/go-mysqlstack/xlog"
-
 	qt "github.com/frankban/quicktest"
+	"vitess.io/vitess/go/sqltypes"
+	querypb "vitess.io/vitess/go/vt/proto/query"
 )
 
 type errCloseRows struct {
-	row          []sqltypes.Value
+	columnTypes  []string
+	row          []sql.RawBytes
 	rowSent      bool
+	iterErr      error
 	closeErr     error
 	rowValuesErr error
 	closeCalled  bool
+}
+
+func (r *errCloseRows) ColumnTypes() ([]string, error) {
+	return r.columnTypes, nil
 }
 
 func (r *errCloseRows) Next() bool {
@@ -31,98 +35,78 @@ func (r *errCloseRows) Next() bool {
 	return true
 }
 
-func (r *errCloseRows) Close() error {
-	r.closeCalled = true
-	return r.closeErr
-}
-
-func (r *errCloseRows) Datas() []byte { return nil }
-
-func (r *errCloseRows) Bytes() int { return 0 }
-
-func (r *errCloseRows) RowsAffected() uint64 { return 0 }
-
-func (r *errCloseRows) LastInsertID() uint64 { return 0 }
-
-func (r *errCloseRows) LastError() error { return nil }
-
-func (r *errCloseRows) Fields() []*querypb.Field { return nil }
-
-func (r *errCloseRows) RowValues() ([]sqltypes.Value, error) {
+func (r *errCloseRows) RowValues() ([]sql.RawBytes, error) {
 	if r.rowValuesErr != nil {
 		return nil, r.rowValuesErr
 	}
 	return r.row, nil
 }
 
-type fakeConn struct {
-	fieldsResult *sqltypes.Result
-	streamRows   driver.Rows
+func (r *errCloseRows) Err() error {
+	return r.iterErr
 }
 
-func (f *fakeConn) Ping() error { return nil }
+func (r *errCloseRows) Close() error {
+	r.closeCalled = true
+	return r.closeErr
+}
 
-func (f *fakeConn) Quit() {}
+type staticRows struct {
+	rows [][]sql.RawBytes
+	idx  int
+}
 
-func (f *fakeConn) Close() error { return nil }
+func (r *staticRows) ColumnTypes() ([]string, error) { return nil, nil }
+func (r *staticRows) Next() bool {
+	if r.idx >= len(r.rows) {
+		return false
+	}
+	r.idx++
+	return true
+}
+func (r *staticRows) RowValues() ([]sql.RawBytes, error) { return r.rows[r.idx-1], nil }
+func (r *staticRows) Err() error                         { return nil }
+func (r *staticRows) Close() error                       { return nil }
 
-func (f *fakeConn) Closed() bool { return false }
-
-func (f *fakeConn) Cleanup() {}
-
-func (f *fakeConn) NextPacket() ([]byte, error) { return nil, nil }
-
-func (f *fakeConn) ConnectionID() uint32 { return 0 }
-
-func (f *fakeConn) InitDB(string) error { return nil }
-
-func (f *fakeConn) Command(byte) error { return nil }
-
-func (f *fakeConn) Query(string) (driver.Rows, error) {
-	return f.streamRows, nil
+type fakeConn struct {
+	fieldsRows [][]sql.RawBytes
+	streamRows RowCursor
 }
 
 func (f *fakeConn) Exec(string) error { return nil }
 
-func (f *fakeConn) FetchAll(string, int) (*sqltypes.Result, error) {
-	return f.fieldsResult, nil
+func (f *fakeConn) Query(query string) (RowCursor, error) {
+	if strings.HasPrefix(strings.ToUpper(query), "SHOW FIELDS") {
+		return &staticRows{rows: f.fieldsRows}, nil
+	}
+	return f.streamRows, nil
 }
 
-func (f *fakeConn) FetchAllWithFunc(string, int, driver.Func) (*sqltypes.Result, error) {
-	return f.fieldsResult, nil
-}
+func (f *fakeConn) Close() error { return nil }
 
-func (f *fakeConn) ComStatementPrepare(string) (*driver.Statement, error) {
-	return nil, fmt.Errorf("not implemented")
+func fakeFieldRow(name, extra string) []sql.RawBytes {
+	return []sql.RawBytes{
+		sql.RawBytes(name),
+		sql.RawBytes("varchar(255)"),
+		sql.RawBytes("YES"),
+		sql.RawBytes(""),
+		nil,
+		sql.RawBytes(extra),
+	}
 }
 
 func TestDumpTableReportsCursorCloseError(t *testing.T) {
 	c := qt.New(t)
 
 	closeErr := errors.New("unexpected EOF")
-	fieldsResult := &sqltypes.Result{
-		Fields: []*querypb.Field{
-			{Name: "Field", Type: querypb.Type_VARCHAR},
-			{Name: "Type", Type: querypb.Type_VARCHAR},
-			{Name: "Null", Type: querypb.Type_VARCHAR},
-			{Name: "Key", Type: querypb.Type_VARCHAR},
-			{Name: "Default", Type: querypb.Type_VARCHAR},
-			{Name: "Extra", Type: querypb.Type_VARCHAR},
-		},
-		Rows: [][]sqltypes.Value{
-			testRow("id", ""),
-		},
-	}
-
 	conn := &Connection{
 		ID: 0,
 		client: &fakeConn{
-			fieldsResult: fieldsResult,
+			fieldsRows: [][]sql.RawBytes{fakeFieldRow("id", "")},
 			streamRows: &errCloseRows{
-				row: []sqltypes.Value{
-					sqltypes.MakeTrusted(querypb.Type_INT32, []byte("1")),
-				},
-				closeErr: closeErr,
+				columnTypes: []string{"INT"},
+				row:         []sql.RawBytes{sql.RawBytes("1")},
+				closeErr:    closeErr,
 			},
 		},
 	}
@@ -141,25 +125,44 @@ func TestDumpTableReportsCursorCloseError(t *testing.T) {
 	c.Assert(err, qt.ErrorIs, closeErr)
 }
 
+func TestDumpTableReportsCursorIterError(t *testing.T) {
+	c := qt.New(t)
+
+	iterErr := errors.New("mid-stream disconnect")
+	rows := &errCloseRows{
+		columnTypes: []string{"INT"},
+		row:         []sql.RawBytes{sql.RawBytes("1")},
+		iterErr:     iterErr,
+	}
+	conn := &Connection{
+		ID: 0,
+		client: &fakeConn{
+			fieldsRows: [][]sql.RawBytes{fakeFieldRow("id", "")},
+			streamRows: rows,
+		},
+	}
+
+	cfg := NewDefaultConfig()
+	cfg.Outdir = c.TempDir()
+	cfg.ChunksizeInMB = 128
+	cfg.StmtSize = 1000000
+
+	d := &Dumper{
+		cfg: cfg,
+		log: cmdutil.NewZapLogger(false),
+	}
+
+	err := d.dumpTable(context.Background(), conn, "test", "t1")
+	c.Assert(err, qt.ErrorIs, iterErr)
+	c.Assert(rows.closeCalled, qt.IsTrue)
+}
+
 func TestDumpTableClosesCursorOnRowValuesError(t *testing.T) {
 	c := qt.New(t)
 
 	rowErr := errors.New("row decode failed")
-	fieldsResult := &sqltypes.Result{
-		Fields: []*querypb.Field{
-			{Name: "Field", Type: querypb.Type_VARCHAR},
-			{Name: "Type", Type: querypb.Type_VARCHAR},
-			{Name: "Null", Type: querypb.Type_VARCHAR},
-			{Name: "Key", Type: querypb.Type_VARCHAR},
-			{Name: "Default", Type: querypb.Type_VARCHAR},
-			{Name: "Extra", Type: querypb.Type_VARCHAR},
-		},
-		Rows: [][]sqltypes.Value{
-			testRow("id", ""),
-		},
-	}
-
 	rows := &errCloseRows{
+		columnTypes:  []string{"INT"},
 		rowValuesErr: rowErr,
 		closeErr:     errors.New("should not mask row error"),
 	}
@@ -167,8 +170,8 @@ func TestDumpTableClosesCursorOnRowValuesError(t *testing.T) {
 	conn := &Connection{
 		ID: 0,
 		client: &fakeConn{
-			fieldsResult: fieldsResult,
-			streamRows:   rows,
+			fieldsRows: [][]sql.RawBytes{fakeFieldRow("id", "")},
+			streamRows: rows,
 		},
 	}
 
@@ -190,13 +193,8 @@ func TestDumpTableClosesCursorOnRowValuesError(t *testing.T) {
 func TestRunReturnsDumpError(t *testing.T) {
 	c := qt.New(t)
 
-	log := xlog.NewStdLog(xlog.Level(xlog.INFO))
-	fakedbs := driver.NewTestHandler(log)
-	server, err := driver.MockMysqlServer(log, fakedbs)
-	c.Assert(err, qt.IsNil)
-	c.Cleanup(func() { server.Close() })
-
-	address := server.Addr()
+	fakedbs := newMockMySQLHandler()
+	address := startMockMySQLServer(t, fakedbs)
 
 	schemaResult := &sqltypes.Result{
 		Fields: []*querypb.Field{

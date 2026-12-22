@@ -2,10 +2,9 @@ package dumper
 
 import (
 	"bytes"
+	"database/sql"
 	"encoding/csv"
 	"fmt"
-
-	"github.com/xelabs/go-mysqlstack/sqlparser/depends/sqltypes"
 )
 
 type csvWriter struct {
@@ -22,7 +21,7 @@ func newCSVWriter(cfg *Config) *csvWriter {
 	}
 }
 
-func (w *csvWriter) Initialize(fieldNames []string) error {
+func (w *csvWriter) Initialize(fieldNames []string, _ []string) error {
 	w.fieldNames = fieldNames
 	w.csvBuffer.Reset()
 	w.writer = csv.NewWriter(&w.csvBuffer)
@@ -34,13 +33,13 @@ func (w *csvWriter) Initialize(fieldNames []string) error {
 	return nil
 }
 
-func (w *csvWriter) WriteRow(row []sqltypes.Value) (int, error) {
+func (w *csvWriter) WriteRow(row []sql.RawBytes) (int, error) {
 	csvRow := make([]string, len(row))
 	for i, v := range row {
-		if v.Raw() == nil {
+		if v == nil {
 			csvRow[i] = ""
 		} else {
-			csvRow[i] = v.String()
+			csvRow[i] = string(v)
 		}
 	}
 

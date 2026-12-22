@@ -8,10 +8,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/xelabs/go-mysqlstack/driver"
-	querypb "github.com/xelabs/go-mysqlstack/sqlparser/depends/query"
-	"github.com/xelabs/go-mysqlstack/sqlparser/depends/sqltypes"
-	"github.com/xelabs/go-mysqlstack/xlog"
+	"vitess.io/vitess/go/sqltypes"
+	querypb "vitess.io/vitess/go/vt/proto/query"
 
 	qt "github.com/frankban/quicktest"
 )
@@ -30,13 +28,8 @@ func testRow(name, extra string) []sqltypes.Value {
 func TestDumper(t *testing.T) {
 	c := qt.New(t)
 
-	log := xlog.NewStdLog(xlog.Level(xlog.INFO))
-	fakedbs := driver.NewTestHandler(log)
-	server, err := driver.MockMysqlServer(log, fakedbs)
-	c.Assert(err, qt.IsNil)
-	c.Cleanup(func() { server.Close() })
-
-	address := server.Addr()
+	fakedbs := newMockMySQLHandler()
+	address := startMockMySQLServer(t, fakedbs)
 
 	selectResult := &sqltypes.Result{
 		Fields: []*querypb.Field{
@@ -194,13 +187,8 @@ func TestDumper(t *testing.T) {
 func TestDumperGeneratedFields(t *testing.T) {
 	c := qt.New(t)
 
-	log := xlog.NewStdLog(xlog.Level(xlog.INFO))
-	fakedbs := driver.NewTestHandler(log)
-	server, err := driver.MockMysqlServer(log, fakedbs)
-	c.Assert(err, qt.IsNil)
-	c.Cleanup(func() { server.Close() })
-
-	address := server.Addr()
+	fakedbs := newMockMySQLHandler()
+	address := startMockMySQLServer(t, fakedbs)
 
 	selectResult := &sqltypes.Result{
 		Fields: []*querypb.Field{
@@ -358,13 +346,8 @@ func TestDumperGeneratedFields(t *testing.T) {
 func TestDumperAll(t *testing.T) {
 	c := qt.New(t)
 
-	log := xlog.NewStdLog(xlog.Level(xlog.INFO))
-	fakedbs := driver.NewTestHandler(log)
-	server, err := driver.MockMysqlServer(log, fakedbs)
-	c.Assert(err, qt.IsNil)
-	c.Cleanup(func() { server.Close() })
-
-	address := server.Addr()
+	fakedbs := newMockMySQLHandler()
+	address := startMockMySQLServer(t, fakedbs)
 
 	selectResult1 := &sqltypes.Result{
 		Fields: []*querypb.Field{
@@ -564,13 +547,8 @@ func TestDumperAll(t *testing.T) {
 func TestDumperMultiple(t *testing.T) {
 	c := qt.New(t)
 
-	log := xlog.NewStdLog(xlog.Level(xlog.INFO))
-	fakedbs := driver.NewTestHandler(log)
-	server, err := driver.MockMysqlServer(log, fakedbs)
-	c.Assert(err, qt.IsNil)
-	c.Cleanup(func() { server.Close() })
-
-	address := server.Addr()
+	fakedbs := newMockMySQLHandler()
+	address := startMockMySQLServer(t, fakedbs)
 
 	selectResult1 := &sqltypes.Result{
 		Fields: []*querypb.Field{
@@ -771,13 +749,8 @@ func TestDumperMultiple(t *testing.T) {
 func TestDumperSimpleRegexp(t *testing.T) {
 	c := qt.New(t)
 
-	log := xlog.NewStdLog(xlog.Level(xlog.INFO))
-	fakedbs := driver.NewTestHandler(log)
-	server, err := driver.MockMysqlServer(log, fakedbs)
-	c.Assert(err, qt.IsNil)
-	c.Cleanup(func() { server.Close() })
-
-	address := server.Addr()
+	fakedbs := newMockMySQLHandler()
+	address := startMockMySQLServer(t, fakedbs)
 
 	selectResult1 := &sqltypes.Result{
 		Fields: []*querypb.Field{
@@ -987,13 +960,8 @@ func TestDumperSimpleRegexp(t *testing.T) {
 func TestDumperComplexRegexp(t *testing.T) {
 	c := qt.New(t)
 
-	log := xlog.NewStdLog(xlog.Level(xlog.INFO))
-	fakedbs := driver.NewTestHandler(log)
-	server, err := driver.MockMysqlServer(log, fakedbs)
-	c.Assert(err, qt.IsNil)
-	c.Cleanup(func() { server.Close() })
-
-	address := server.Addr()
+	fakedbs := newMockMySQLHandler()
+	address := startMockMySQLServer(t, fakedbs)
 
 	selectResult1 := &sqltypes.Result{
 		Fields: []*querypb.Field{
@@ -1203,13 +1171,8 @@ func TestDumperComplexRegexp(t *testing.T) {
 func TestDumperInvertMatch(t *testing.T) {
 	c := qt.New(t)
 
-	log := xlog.NewStdLog(xlog.Level(xlog.INFO))
-	fakedbs := driver.NewTestHandler(log)
-	server, err := driver.MockMysqlServer(log, fakedbs)
-	c.Assert(err, qt.IsNil)
-	c.Cleanup(func() { server.Close() })
-
-	address := server.Addr()
+	fakedbs := newMockMySQLHandler()
+	address := startMockMySQLServer(t, fakedbs)
 
 	selectResult1 := &sqltypes.Result{
 		Fields: []*querypb.Field{
@@ -1441,12 +1404,8 @@ func TestWriteFile(t *testing.T) {
 func TestDumperSchemaOnly(t *testing.T) {
 	c := qt.New(t)
 
-	log := xlog.NewStdLog(xlog.Level(xlog.PANIC))
-	fakedbs := driver.NewTestHandler(log)
-	server, err := driver.MockMysqlServer(log, fakedbs)
-	c.Assert(err, qt.IsNil)
-	defer server.Close()
-	address := server.Addr()
+	fakedbs := newMockMySQLHandler()
+	address := startMockMySQLServer(t, fakedbs)
 
 	databasesResult := &sqltypes.Result{
 		Fields: []*querypb.Field{
@@ -1592,13 +1551,8 @@ func TestQuoteStringLiteral(t *testing.T) {
 func TestDumperEscapesDiscoveredIdentifiers(t *testing.T) {
 	c := qt.New(t)
 
-	log := xlog.NewStdLog(xlog.Level(xlog.INFO))
-	fakedbs := driver.NewTestHandler(log)
-	server, err := driver.MockMysqlServer(log, fakedbs)
-	c.Assert(err, qt.IsNil)
-	c.Cleanup(func() { server.Close() })
-
-	address := server.Addr()
+	fakedbs := newMockMySQLHandler()
+	address := startMockMySQLServer(t, fakedbs)
 	database := "test`db"
 	table := "customer_report`$probe"
 	column := "display`name"
@@ -1695,13 +1649,8 @@ func TestDumperEscapesDiscoveredIdentifiers(t *testing.T) {
 func TestDumperColumnIncludes(t *testing.T) {
 	c := qt.New(t)
 
-	log := xlog.NewStdLog(xlog.Level(xlog.INFO))
-	fakedbs := driver.NewTestHandler(log)
-	server, err := driver.MockMysqlServer(log, fakedbs)
-	c.Assert(err, qt.IsNil)
-	c.Cleanup(func() { server.Close() })
-
-	address := server.Addr()
+	fakedbs := newMockMySQLHandler()
+	address := startMockMySQLServer(t, fakedbs)
 
 	// Result with only id and name columns (filtered from full set)
 	selectResult := &sqltypes.Result{
@@ -1867,13 +1816,8 @@ func TestDumper_OutputFormats(t *testing.T) {
 		t.Run(strings.ToUpper(tt.format), func(t *testing.T) {
 			c := qt.New(t)
 
-			log := xlog.NewStdLog(xlog.Level(xlog.INFO))
-			fakedbs := driver.NewTestHandler(log)
-			server, err := driver.MockMysqlServer(log, fakedbs)
-			c.Assert(err, qt.IsNil)
-			defer server.Close()
-
-			address := server.Addr()
+			fakedbs := newMockMySQLHandler()
+			address := startMockMySQLServer(t, fakedbs)
 
 			selectResult := &sqltypes.Result{
 				Fields: []*querypb.Field{
@@ -1938,6 +1882,7 @@ func TestDumper_OutputFormats(t *testing.T) {
 				},
 			}
 
+			fakedbs.AddQueryPattern("use .*", &sqltypes.Result{})
 			fakedbs.AddQueryPattern("show create table .*", schemaResult)
 			fakedbs.AddQueryPattern("show tables from .*", tablesResult)
 			fakedbs.AddQueryPattern("select table_name \n\t\t\t from information_schema.tables \n\t\t\t where table_schema like 'test' \n\t\t\t and table_type = 'view'\n\t\t\t", viewsResult)
@@ -1969,4 +1914,205 @@ func TestDumper_OutputFormats(t *testing.T) {
 			tt.verify(c, string(dat))
 		})
 	}
+}
+
+func TestDumperLargeMultiPacketRow(t *testing.T) {
+	c := qt.New(t)
+
+	fakedbs := newMockMySQLHandler()
+	address := startMockMySQLServer(t, fakedbs)
+
+	// >16 MiB first column forces multi-packet MySQL reassembly and a leading 0xfe
+	// length-encoded integer byte.
+	largePayload := strings.Repeat("x", (1<<24)+1024)
+	selectResult := &sqltypes.Result{
+		Fields: []*querypb.Field{
+			{Name: "payload", Type: querypb.Type_TEXT},
+			{Name: "id", Type: querypb.Type_INT32},
+		},
+		Rows: [][]sqltypes.Value{
+			{
+				sqltypes.MakeTrusted(querypb.Type_TEXT, []byte(largePayload)),
+				sqltypes.MakeTrusted(querypb.Type_INT32, []byte("1")),
+			},
+			{
+				sqltypes.MakeTrusted(querypb.Type_TEXT, []byte("trailing")),
+				sqltypes.MakeTrusted(querypb.Type_INT32, []byte("2")),
+			},
+		},
+	}
+
+	schemaResult := &sqltypes.Result{
+		Fields: []*querypb.Field{
+			{Name: "Table", Type: querypb.Type_VARCHAR},
+			{Name: "Create Table", Type: querypb.Type_VARCHAR},
+		},
+		Rows: [][]sqltypes.Value{
+			{
+				sqltypes.MakeTrusted(querypb.Type_VARCHAR, []byte("big")),
+				sqltypes.MakeTrusted(querypb.Type_VARCHAR, []byte("CREATE TABLE `big` (`payload` longtext, `id` int) ENGINE=InnoDB")),
+			},
+		},
+	}
+
+	tablesResult := &sqltypes.Result{
+		Fields: []*querypb.Field{{Name: "Tables_in_test", Type: querypb.Type_VARCHAR}},
+		Rows:   [][]sqltypes.Value{{sqltypes.MakeTrusted(querypb.Type_VARCHAR, []byte("big"))}},
+	}
+
+	viewsResult := &sqltypes.Result{
+		Fields: []*querypb.Field{{Name: "TABLE_NAME", Type: querypb.Type_VARCHAR}},
+	}
+
+	fieldsResult := &sqltypes.Result{
+		Fields: []*querypb.Field{
+			{Name: "Field", Type: querypb.Type_VARCHAR},
+			{Name: "Type", Type: querypb.Type_VARCHAR},
+			{Name: "Null", Type: querypb.Type_VARCHAR},
+			{Name: "Key", Type: querypb.Type_VARCHAR},
+			{Name: "Default", Type: querypb.Type_VARCHAR},
+			{Name: "Extra", Type: querypb.Type_VARCHAR},
+		},
+		Rows: [][]sqltypes.Value{
+			testRow("payload", ""),
+			testRow("id", ""),
+		},
+	}
+
+	fakedbs.AddQueryPattern("use .*", &sqltypes.Result{})
+	fakedbs.AddQueryPattern("show create table .*", schemaResult)
+	fakedbs.AddQueryPattern("show tables from .*", tablesResult)
+	fakedbs.AddQueryPattern("select table_name \n\t\t\t from information_schema.tables \n\t\t\t where table_schema like 'test' \n\t\t\t and table_type = 'view'\n\t\t\t", viewsResult)
+	fakedbs.AddQueryPattern("show fields from .*", fieldsResult)
+	fakedbs.AddQueryPattern("select .* from `test`\\.`big` .*", selectResult)
+
+	cfg := &Config{
+		Database:      "test",
+		Outdir:        c.TempDir(),
+		User:          "mock",
+		Password:      "mock",
+		Address:       address,
+		ChunksizeInMB: 128,
+		Threads:       1,
+		StmtSize:      1000000,
+		IntervalMs:    500,
+	}
+
+	d, err := NewDumper(cfg)
+	c.Assert(err, qt.IsNil)
+
+	err = d.Run(context.Background())
+	c.Assert(err, qt.IsNil)
+
+	dat, err := os.ReadFile(cfg.Outdir + "/test.big.00001.sql")
+	c.Assert(err, qt.IsNil)
+	c.Assert(string(dat), qt.Contains, `("`+largePayload+`",1)`)
+	c.Assert(string(dat), qt.Contains, `("trailing",2)`)
+}
+
+func TestDumperSQLQuotingByColumnType(t *testing.T) {
+	c := qt.New(t)
+
+	fakedbs := newMockMySQLHandler()
+	address := startMockMySQLServer(t, fakedbs)
+
+	selectResult := &sqltypes.Result{
+		Fields: []*querypb.Field{
+			{Name: "u64", Type: querypb.Type_UINT64, Flags: uint32(querypb.MySqlFlag_UNSIGNED_FLAG)},
+			{Name: "flt", Type: querypb.Type_FLOAT32},
+			{Name: "dbl", Type: querypb.Type_FLOAT64},
+			{Name: "dec", Type: querypb.Type_DECIMAL},
+			{Name: "yr", Type: querypb.Type_YEAR},
+			{Name: "js", Type: querypb.Type_JSON},
+			{Name: "bin", Type: querypb.Type_VARBINARY, Charset: 63},
+			{Name: "empty_str", Type: querypb.Type_VARCHAR},
+			{Name: "null_col", Type: querypb.Type_VARCHAR},
+		},
+		Rows: [][]sqltypes.Value{
+			{
+				sqltypes.MakeTrusted(querypb.Type_UINT64, []byte("18446744073709551615")),
+				sqltypes.MakeTrusted(querypb.Type_FLOAT32, []byte("1.5")),
+				sqltypes.MakeTrusted(querypb.Type_FLOAT64, []byte("2.25")),
+				sqltypes.MakeTrusted(querypb.Type_DECIMAL, []byte("99.95")),
+				sqltypes.MakeTrusted(querypb.Type_YEAR, []byte("2026")),
+				sqltypes.MakeTrusted(querypb.Type_JSON, []byte(`{"a":1}`)),
+				sqltypes.MakeTrusted(querypb.Type_VARBINARY, []byte("a\x00b")),
+				sqltypes.MakeTrusted(querypb.Type_VARCHAR, []byte("")),
+				sqltypes.NULL,
+			},
+		},
+	}
+
+	schemaResult := &sqltypes.Result{
+		Fields: []*querypb.Field{
+			{Name: "Table", Type: querypb.Type_VARCHAR},
+			{Name: "Create Table", Type: querypb.Type_VARCHAR},
+		},
+		Rows: [][]sqltypes.Value{
+			{
+				sqltypes.MakeTrusted(querypb.Type_VARCHAR, []byte("types")),
+				sqltypes.MakeTrusted(querypb.Type_VARCHAR, []byte("CREATE TABLE `types` (`u64` bigint unsigned) ENGINE=InnoDB")),
+			},
+		},
+	}
+
+	tablesResult := &sqltypes.Result{
+		Fields: []*querypb.Field{{Name: "Tables_in_test", Type: querypb.Type_VARCHAR}},
+		Rows:   [][]sqltypes.Value{{sqltypes.MakeTrusted(querypb.Type_VARCHAR, []byte("types"))}},
+	}
+
+	viewsResult := &sqltypes.Result{
+		Fields: []*querypb.Field{{Name: "TABLE_NAME", Type: querypb.Type_VARCHAR}},
+	}
+
+	fieldsResult := &sqltypes.Result{
+		Fields: []*querypb.Field{
+			{Name: "Field", Type: querypb.Type_VARCHAR},
+			{Name: "Type", Type: querypb.Type_VARCHAR},
+			{Name: "Null", Type: querypb.Type_VARCHAR},
+			{Name: "Key", Type: querypb.Type_VARCHAR},
+			{Name: "Default", Type: querypb.Type_VARCHAR},
+			{Name: "Extra", Type: querypb.Type_VARCHAR},
+		},
+		Rows: [][]sqltypes.Value{
+			testRow("u64", ""),
+			testRow("flt", ""),
+			testRow("dbl", ""),
+			testRow("dec", ""),
+			testRow("yr", ""),
+			testRow("js", ""),
+			testRow("bin", ""),
+			testRow("empty_str", ""),
+			testRow("null_col", ""),
+		},
+	}
+
+	fakedbs.AddQueryPattern("use .*", &sqltypes.Result{})
+	fakedbs.AddQueryPattern("show create table .*", schemaResult)
+	fakedbs.AddQueryPattern("show tables from .*", tablesResult)
+	fakedbs.AddQueryPattern("select table_name .* from information_schema.tables .*", viewsResult)
+	fakedbs.AddQueryPattern("show fields from .*", fieldsResult)
+	fakedbs.AddQueryPattern("select .* from `test`\\.`types` .*", selectResult)
+
+	cfg := &Config{
+		Database:      "test",
+		Outdir:        c.TempDir(),
+		User:          "mock",
+		Password:      "mock",
+		Address:       address,
+		ChunksizeInMB: 1,
+		Threads:       1,
+		StmtSize:      10000,
+		IntervalMs:    500,
+	}
+
+	d, err := NewDumper(cfg)
+	c.Assert(err, qt.IsNil)
+
+	err = d.Run(context.Background())
+	c.Assert(err, qt.IsNil)
+
+	dat, err := os.ReadFile(cfg.Outdir + "/test.types.00001.sql")
+	c.Assert(err, qt.IsNil)
+	c.Assert(string(dat), qt.Contains, `(18446744073709551615,1.5,2.25,99.95,2026,"{\"a\":1}","a\0b","",NULL)`)
 }
