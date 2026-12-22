@@ -220,9 +220,8 @@ func dump(ch *cmdutil.Helper, cmd *cobra.Command, flags *dumpFlags, args []strin
 	defer l.Close()
 
 	go func() {
-		// We have to use mysql.MysqlNativePassword here because we still end
-		// up using https://github.com/xelabs/go-mysqlstack which is unmaintained
-		// and doesn't support caching_sha2_password.
+		// Use mysql_native_password on the local plaintext loopback proxy so
+		// clients do not need TLS or RSA key exchange for caching_sha2_password.
 		if err := proxy.Serve(l, mysql.MysqlNativePassword); err != nil {
 			ch.Printer.Println("proxy error: ", err)
 		}

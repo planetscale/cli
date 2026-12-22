@@ -1,21 +1,20 @@
 package dumper
 
 import (
+	"database/sql"
 	"fmt"
 	"strings"
-
-	querypb "github.com/xelabs/go-mysqlstack/sqlparser/depends/query"
-	"github.com/xelabs/go-mysqlstack/sqlparser/depends/sqltypes"
 )
 
 type sqlWriter struct {
-	cfg        *Config
-	table      string
-	fields     []string
-	rows       []string
-	inserts    []string
-	stmtsize   int
-	chunkbytes int
+	cfg         *Config
+	table       string
+	fields      []string
+	numericCols []bool
+	rows        []string
+	inserts     []string
+	stmtsize    int
+	chunkbytes  int
 }
 
 func newSQLWriter(cfg *Config, table string) *sqlWriter {
@@ -27,27 +26,41 @@ func newSQLWriter(cfg *Config, table string) *sqlWriter {
 	}
 }
 
-func (w *sqlWriter) Initialize(fieldNames []string) error {
+func (w *sqlWriter) Initialize(fieldNames []string, columnTypes []string) error {
 	w.fields = make([]string, len(fieldNames))
 	for i, name := range fieldNames {
 		w.fields[i] = quoteIdentifier(name)
 	}
+	w.numericCols = make([]bool, len(columnTypes))
+	for i, dbType := range columnTypes {
+		w.numericCols[i] = isNumericType(dbType)
+	}
 	return nil
 }
 
-func (w *sqlWriter) WriteRow(row []sqltypes.Value) (int, error) {
-	values := make([]string, 0, 16)
-	for _, v := range row {
-		if v.Raw() == nil {
+func isNumericType(dbType string) bool {
+	switch dbType {
+	case "TINYINT", "SMALLINT", "MEDIUMINT", "INT", "BIGINT",
+		"UNSIGNED TINYINT", "UNSIGNED SMALLINT", "UNSIGNED MEDIUMINT", "UNSIGNED INT", "UNSIGNED BIGINT",
+		"YEAR", "FLOAT", "DOUBLE", "DECIMAL":
+		return true
+	default:
+		return false
+	}
+}
+
+func (w *sqlWriter) WriteRow(row []sql.RawBytes) (int, error) {
+	if len(row) != len(w.numericCols) {
+		return 0, fmt.Errorf("row column count (%d) does not match column type count (%d)", len(row), len(w.numericCols))
+	}
+	values := make([]string, 0, len(row))
+	for i, v := range row {
+		if v == nil {
 			values = append(values, "NULL")
+		} else if w.numericCols[i] {
+			values = append(values, string(v))
 		} else {
-			str := v.String()
-			switch {
-			case v.IsSigned(), v.IsUnsigned(), v.IsFloat(), v.IsIntegral(), v.Type() == querypb.Type_DECIMAL:
-				values = append(values, str)
-			default:
-				values = append(values, fmt.Sprintf("\"%s\"", escapeBytes(v.Raw())))
-			}
+			values = append(values, fmt.Sprintf("\"%s\"", escapeBytes(v)))
 		}
 	}
 	r := "(" + strings.Join(values, ",") + ")"

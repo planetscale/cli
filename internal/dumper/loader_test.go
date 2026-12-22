@@ -6,21 +6,14 @@ import (
 	"testing"
 
 	qt "github.com/frankban/quicktest"
-	"github.com/xelabs/go-mysqlstack/driver"
-	"github.com/xelabs/go-mysqlstack/sqlparser/depends/sqltypes"
-	"github.com/xelabs/go-mysqlstack/xlog"
+	"vitess.io/vitess/go/sqltypes"
 )
 
 func TestLoader(t *testing.T) {
 	c := qt.New(t)
 
-	log := xlog.NewStdLog(xlog.Level(xlog.DEBUG))
-	fakedbs := driver.NewTestHandler(log)
-	server, err := driver.MockMysqlServer(log, fakedbs)
-	c.Assert(err, qt.IsNil)
-	c.Cleanup(func() { server.Close() })
-
-	address := server.Addr()
+	fakedbs := newMockMySQLHandler()
+	address := startMockMySQLServer(t, fakedbs)
 
 	// fakedbs.
 	{
@@ -114,13 +107,8 @@ ALTER TABLE example_table ADD INDEX idx_id (id);`,
 		t.Run(tt.name, func(t *testing.T) {
 			c := qt.New(t)
 
-			log := xlog.NewStdLog(xlog.Level(xlog.ERROR))
-			fakedbs := driver.NewTestHandler(log)
-			server, err := driver.MockMysqlServer(log, fakedbs)
-			c.Assert(err, qt.IsNil)
-			defer server.Close()
-
-			address := server.Addr()
+			fakedbs := newMockMySQLHandler()
+			address := startMockMySQLServer(t, fakedbs)
 
 			// Set up mock expectations
 			fakedbs.AddQueryPattern("use .*", &sqltypes.Result{})
@@ -136,7 +124,7 @@ ALTER TABLE example_table ADD INDEX idx_id (id);`,
 			// Create test schema file
 			tempDir := c.TempDir()
 			schemaFile := tempDir + "/testdb.test_table-schema.sql"
-			err = os.WriteFile(schemaFile, []byte(tt.schemaContent), 0644)
+			err := os.WriteFile(schemaFile, []byte(tt.schemaContent), 0644)
 			c.Assert(err, qt.IsNil)
 
 			// Create loader
@@ -173,21 +161,15 @@ ALTER TABLE example_table ADD INDEX idx_id (id);`,
 func TestRestoreTableSchema_DropTableCalledOnce(t *testing.T) {
 	c := qt.New(t)
 
-	log := xlog.NewStdLog(xlog.Level(xlog.ERROR))
-	fakedbs := driver.NewTestHandler(log)
-	server, err := driver.MockMysqlServer(log, fakedbs)
-	c.Assert(err, qt.IsNil)
-	defer server.Close()
-
-	address := server.Addr()
+	fakedbs := newMockMySQLHandler()
+	address := startMockMySQLServer(t, fakedbs)
 
 	// Set up mock expectations
 	fakedbs.AddQueryPattern("use .*", &sqltypes.Result{})
 	fakedbs.AddQueryPattern("set foreign_key_checks=.*", &sqltypes.Result{})
 
-	// Add DROP TABLE query only once - if it's called twice, the second call will fail
-	// because there's no matching handler for it
-	fakedbs.AddQuery("DROP TABLE IF EXISTS `testdb`.`test_table`", &sqltypes.Result{})
+	dropQuery := "DROP TABLE IF EXISTS `testdb`.`test_table`"
+	fakedbs.AddQuery(dropQuery, &sqltypes.Result{})
 	fakedbs.AddQuery("CREATE TABLE test_table (\n    id INT PRIMARY KEY\n)", &sqltypes.Result{})
 
 	// Create test schema file with comments at the end (the original bug scenario)
@@ -198,7 +180,7 @@ func TestRestoreTableSchema_DropTableCalledOnce(t *testing.T) {
 );
 -- This is a comment
 -- This is another comment`
-	err = os.WriteFile(schemaFile, []byte(schemaContent), 0644)
+	err := os.WriteFile(schemaFile, []byte(schemaContent), 0644)
 	c.Assert(err, qt.IsNil)
 
 	// Create loader
@@ -225,23 +207,16 @@ func TestRestoreTableSchema_DropTableCalledOnce(t *testing.T) {
 	conn := pool.Get()
 	defer pool.Put(conn)
 
-	// Execute restoreTableSchema
-	// If DROP TABLE is called more than once, the test will fail because there's
-	// only one handler registered for it
 	err = loader.restoreTableSchema(cfg.OverwriteTables, []string{schemaFile}, conn)
-	c.Assert(err, qt.IsNil, qt.Commentf("DROP TABLE should be called exactly once. If called multiple times, this test will fail."))
+	c.Assert(err, qt.IsNil)
+	c.Assert(fakedbs.GetQueryCalledNum(dropQuery), qt.Equals, 1)
 }
 
 func TestRestoreTableSchema_EscapesGeneratedIdentifiers(t *testing.T) {
 	c := qt.New(t)
 
-	log := xlog.NewStdLog(xlog.Level(xlog.ERROR))
-	fakedbs := driver.NewTestHandler(log)
-	server, err := driver.MockMysqlServer(log, fakedbs)
-	c.Assert(err, qt.IsNil)
-	defer server.Close()
-
-	address := server.Addr()
+	fakedbs := newMockMySQLHandler()
+	address := startMockMySQLServer(t, fakedbs)
 	fakedbs.AddQuery("USE `test``db`", &sqltypes.Result{})
 	fakedbs.AddQuery("SET FOREIGN_KEY_CHECKS=0", &sqltypes.Result{})
 	fakedbs.AddQuery("DROP TABLE IF EXISTS `test``db`.`customer_report``$probe`", &sqltypes.Result{})
@@ -250,7 +225,7 @@ func TestRestoreTableSchema_EscapesGeneratedIdentifiers(t *testing.T) {
 	tempDir := c.TempDir()
 	schemaFile := tempDir + "/test`db.customer_report`$probe-schema.sql"
 	schemaContent := "CREATE TABLE `customer_report``$probe` (\n    id INT PRIMARY KEY\n);"
-	err = os.WriteFile(schemaFile, []byte(schemaContent), 0644)
+	err := os.WriteFile(schemaFile, []byte(schemaContent), 0644)
 	c.Assert(err, qt.IsNil)
 
 	cfg := &Config{
@@ -280,13 +255,8 @@ func TestRestoreTableSchema_EscapesGeneratedIdentifiers(t *testing.T) {
 func TestRestoreViews_EscapesGeneratedIdentifiers(t *testing.T) {
 	c := qt.New(t)
 
-	log := xlog.NewStdLog(xlog.Level(xlog.ERROR))
-	fakedbs := driver.NewTestHandler(log)
-	server, err := driver.MockMysqlServer(log, fakedbs)
-	c.Assert(err, qt.IsNil)
-	defer server.Close()
-
-	address := server.Addr()
+	fakedbs := newMockMySQLHandler()
+	address := startMockMySQLServer(t, fakedbs)
 	fakedbs.AddQuery("USE `test``db`", &sqltypes.Result{})
 	fakedbs.AddQuery("SET FOREIGN_KEY_CHECKS=0", &sqltypes.Result{})
 	fakedbs.AddQuery("DROP VIEW IF EXISTS `test``db`.`report``view`", &sqltypes.Result{})
@@ -295,7 +265,7 @@ func TestRestoreViews_EscapesGeneratedIdentifiers(t *testing.T) {
 	tempDir := c.TempDir()
 	viewFile := tempDir + "/test`db.report`view-schema-view.sql"
 	viewContent := "CREATE VIEW `report``view` AS SELECT 1;"
-	err = os.WriteFile(viewFile, []byte(viewContent), 0644)
+	err := os.WriteFile(viewFile, []byte(viewContent), 0644)
 	c.Assert(err, qt.IsNil)
 
 	cfg := &Config{
@@ -325,13 +295,8 @@ func TestRestoreViews_EscapesGeneratedIdentifiers(t *testing.T) {
 func TestRestoreTable_EscapesUseDatabase(t *testing.T) {
 	c := qt.New(t)
 
-	log := xlog.NewStdLog(xlog.Level(xlog.ERROR))
-	fakedbs := driver.NewTestHandler(log)
-	server, err := driver.MockMysqlServer(log, fakedbs)
-	c.Assert(err, qt.IsNil)
-	defer server.Close()
-
-	address := server.Addr()
+	fakedbs := newMockMySQLHandler()
+	address := startMockMySQLServer(t, fakedbs)
 	fakedbs.AddQuery("USE `test``db`", &sqltypes.Result{})
 	fakedbs.AddQuery("SET FOREIGN_KEY_CHECKS=0", &sqltypes.Result{})
 	fakedbs.AddQuery("INSERT INTO `customer_report``$probe` VALUES (1)", &sqltypes.Result{})
@@ -339,7 +304,7 @@ func TestRestoreTable_EscapesUseDatabase(t *testing.T) {
 	tempDir := c.TempDir()
 	dataFile := tempDir + "/test`db.customer_report`$probe.00001.sql"
 	dataContent := "INSERT INTO `customer_report``$probe` VALUES (1);"
-	err = os.WriteFile(dataFile, []byte(dataContent), 0644)
+	err := os.WriteFile(dataFile, []byte(dataContent), 0644)
 	c.Assert(err, qt.IsNil)
 
 	cfg := &Config{
