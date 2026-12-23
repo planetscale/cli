@@ -343,6 +343,7 @@ func TestLoader_StatementAfterLeadingComment(t *testing.T) {
 	dir := c.TempDir()
 	files := map[string]string{
 		"testdb.t-schema.sql":      "/* users */\nCREATE TABLE t (id int);\n",
+		"testdb.u-schema.sql":      "/* accounts\n-- one row per user */\nCREATE TABLE u (id int);\n",
 		"testdb.v-schema-view.sql": "/* view */\nCREATE VIEW v AS SELECT 1;\n",
 		"testdb.t.00001.sql":       "/* first batch */\nINSERT INTO t VALUES (1);\nINSERT INTO t VALUES (2);\n",
 		"testdb.t.00002.sql":       "/* nothing to run here */\n",
@@ -366,6 +367,7 @@ func TestLoader_StatementAfterLeadingComment(t *testing.T) {
 
 	for _, query := range []string{
 		"CREATE TABLE t (id int)",
+		"CREATE TABLE u (id int)",
 		"/* view */\nCREATE VIEW v AS SELECT 1",
 		"/* first batch */\nINSERT INTO t VALUES (1)",
 		"\nINSERT INTO t VALUES (2)",

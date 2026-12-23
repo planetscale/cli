@@ -330,9 +330,16 @@ func (l *Loader) restoreTableSchema(overwrite bool, tables []string, conn *Conne
 				continue
 			}
 
+			// Drop a leading block comment first: a line inside it that starts
+			// with -- is not a line comment.
+			statement := query
+			if strings.HasPrefix(trimmedQuery, "/*") {
+				statement = sqlparser.StripLeadingComments(statement)
+			}
+
 			// Filter out line comments (--) but keep the rest of the query
 			var cleanedLines []string
-			for _, line := range strings.Split(query, "\n") {
+			for _, line := range strings.Split(statement, "\n") {
 				trimmedLine := strings.TrimSpace(line)
 				// Skip empty lines and comment-only lines
 				if trimmedLine != "" && !strings.HasPrefix(trimmedLine, "--") {
@@ -347,9 +354,6 @@ func (l *Loader) restoreTableSchema(overwrite bool, tables []string, conn *Conne
 
 			// Reconstruct the query without comment lines
 			cleanedQuery := strings.Join(cleanedLines, "\n")
-			if strings.HasPrefix(trimmedQuery, "/*") {
-				cleanedQuery = sqlparser.StripLeadingComments(cleanedQuery)
-			}
 			trimmedCleanedQuery := strings.TrimSpace(cleanedQuery)
 
 			if l.cfg.ShowDetails {
