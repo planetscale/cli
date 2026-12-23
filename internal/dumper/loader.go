@@ -326,7 +326,7 @@ func (l *Loader) restoreTableSchema(overwrite bool, tables []string, conn *Conne
 		for _, query := range queries {
 			// Skip empty queries and block comments
 			trimmedQuery := strings.TrimSpace(query)
-			if trimmedQuery == "" || strings.HasPrefix(trimmedQuery, "/*") {
+			if trimmedQuery == "" || isCommentStatement(trimmedQuery) {
 				continue
 			}
 
@@ -347,6 +347,9 @@ func (l *Loader) restoreTableSchema(overwrite bool, tables []string, conn *Conne
 
 			// Reconstruct the query without comment lines
 			cleanedQuery := strings.Join(cleanedLines, "\n")
+			if strings.HasPrefix(trimmedQuery, "/*") {
+				cleanedQuery = sqlparser.StripLeadingComments(cleanedQuery)
+			}
 			trimmedCleanedQuery := strings.TrimSpace(cleanedQuery)
 
 			if l.cfg.ShowDetails {
@@ -421,7 +424,7 @@ func (l *Loader) restoreViews(overwrite bool, views []string, conn *Connection) 
 		}
 
 		for _, query := range queries {
-			if !strings.HasPrefix(query, "/*") && query != "" {
+			if !isCommentStatement(query) && query != "" {
 				if overwrite {
 					l.log.Info(
 						"drop(overwrite.is.true)",
@@ -518,7 +521,7 @@ func (l *Loader) restoreTable(ctx context.Context, table string, conn *Connectio
 			return 0, ctx.Err()
 		}
 
-		if !strings.HasPrefix(query, "/*") && query != "" {
+		if !isCommentStatement(query) && query != "" {
 			queryBytes := len(query)
 			if queryBytes <= l.cfg.MaxQuerySize {
 				if l.cfg.ShowDetails {
@@ -595,6 +598,33 @@ func (l *Loader) canRestoreData() bool {
 	}
 
 	return l.cfg.DataOnly
+}
+
+// isCommentStatement reports whether a statement that starts with a block
+// comment holds nothing but comments, so there is nothing to execute. A comment
+// followed by SQL is not a comment statement.
+func isCommentStatement(query string) bool {
+	if !strings.HasPrefix(query, "/*") {
+		return false
+	}
+
+	rest := query
+	for rest != "" {
+		switch {
+		case strings.HasPrefix(rest, "/*"):
+			_, after, found := strings.Cut(rest[2:], "*/")
+			if !found {
+				return true
+			}
+			rest = after
+		case strings.HasPrefix(rest, "--"), strings.HasPrefix(rest, "#"):
+			_, rest, _ = strings.Cut(rest, "\n")
+		default:
+			return false
+		}
+		rest = strings.TrimSpace(rest)
+	}
+	return true
 }
 
 func tableNameFromFilename(filename string) string {

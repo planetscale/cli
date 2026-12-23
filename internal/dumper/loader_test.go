@@ -3,9 +3,11 @@ package dumper
 import (
 	"context"
 	"os"
+	"path/filepath"
 	"testing"
 
 	qt "github.com/frankban/quicktest"
+	"github.com/planetscale/cli/internal/printer"
 	"vitess.io/vitess/go/sqltypes"
 )
 
@@ -329,4 +331,46 @@ func TestRestoreTable_EscapesUseDatabase(t *testing.T) {
 
 	_, err = loader.restoreTable(context.Background(), dataFile, conn)
 	c.Assert(err, qt.IsNil)
+}
+
+func TestLoader_StatementAfterLeadingComment(t *testing.T) {
+	c := qt.New(t)
+
+	fakedbs := newMockMySQLHandler()
+	address := startMockMySQLServer(t, fakedbs)
+	fakedbs.AddQueryPattern(".*", &sqltypes.Result{})
+
+	dir := c.TempDir()
+	files := map[string]string{
+		"testdb.t-schema.sql":      "/* users */\nCREATE TABLE t (id int);\n",
+		"testdb.v-schema-view.sql": "/* view */\nCREATE VIEW v AS SELECT 1;\n",
+		"testdb.t.00001.sql":       "/* first batch */\nINSERT INTO t VALUES (1);\nINSERT INTO t VALUES (2);\n",
+		"testdb.t.00002.sql":       "/* nothing to run here */\n",
+	}
+	for name, content := range files {
+		c.Assert(os.WriteFile(filepath.Join(dir, name), []byte(content), 0o644), qt.IsNil)
+	}
+
+	loader, err := NewLoader(&Config{
+		Outdir:       dir,
+		User:         "mock",
+		Password:     "mock",
+		Threads:      1,
+		Address:      address,
+		IntervalMs:   500,
+		Printer:      printer.NewPrinter(new(printer.Format)),
+		MaxQuerySize: 1 << 20,
+	})
+	c.Assert(err, qt.IsNil)
+	c.Assert(loader.Run(context.Background()), qt.IsNil)
+
+	for _, query := range []string{
+		"CREATE TABLE t (id int)",
+		"/* view */\nCREATE VIEW v AS SELECT 1",
+		"/* first batch */\nINSERT INTO t VALUES (1)",
+		"\nINSERT INTO t VALUES (2)",
+	} {
+		c.Check(fakedbs.GetQueryCalledNum(query), qt.Equals, 1, qt.Commentf("query %q", query))
+	}
+	c.Check(fakedbs.GetQueryCalledNum("/* nothing to run here */"), qt.Equals, 0)
 }
