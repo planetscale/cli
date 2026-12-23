@@ -4,7 +4,6 @@ import (
 	"context"
 	"fmt"
 	"net/http"
-	"net/url"
 	"path"
 	"time"
 )
@@ -30,7 +29,7 @@ type DeployRequestsService interface {
 	Diff(ctx context.Context, diffReq *DiffRequest) ([]*Diff, error)
 	ForceCutover(context.Context, *ForceCutoverDeployRequestRequest) (*DeployRequest, error)
 	Get(context.Context, *GetDeployRequestRequest) (*DeployRequest, error)
-	List(context.Context, *ListDeployRequestsRequest) ([]*DeployRequest, error)
+	List(context.Context, *ListDeployRequestsRequest, ...ListOption) ([]*DeployRequest, error)
 	GetDeployOperations(context.Context, *GetDeployOperationsRequest) ([]*DeployOperation, error)
 	GetDeployQueue(context.Context, *GetDeployQueueRequest) ([]*Deployment, error)
 	GetDeployment(context.Context, *GetDeploymentRequest) (*Deployment, error)
@@ -693,10 +692,17 @@ func (d *deployRequestsService) Diff(ctx context.Context, diffReq *DiffRequest) 
 	return diffs.Diffs, nil
 }
 
-func (d *deployRequestsService) List(ctx context.Context, listReq *ListDeployRequestsRequest) ([]*DeployRequest, error) {
+func (d *deployRequestsService) List(ctx context.Context, listReq *ListDeployRequestsRequest, opts ...ListOption) ([]*DeployRequest, error) {
 	baseURL := deployRequestsAPIPath(listReq.Organization, listReq.Database)
 
-	queryParams := url.Values{}
+	listOpts := defaultListOptions(WithPerPage(100))
+	for _, opt := range opts {
+		if err := opt(listOpts); err != nil {
+			return nil, err
+		}
+	}
+
+	queryParams := *listOpts.URLValues
 	if listReq.State != "" {
 		queryParams.Set("state", listReq.State)
 	}
