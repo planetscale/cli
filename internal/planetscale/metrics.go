@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"net/http"
 	"net/url"
-	"path"
 	"strconv"
 	"time"
 )
@@ -212,7 +211,7 @@ func (s *metricsService) GetInstant(ctx context.Context, getReq *GetInstantMetri
 	setQueryValue(query, "container", getReq.Container)
 	setQueryValue(query, "pod", getReq.Pod)
 
-	req, err := s.client.newRequest(http.MethodGet, path.Join(metricsAPIPath(getReq.Organization, getReq.Database, getReq.Branch), "instant"), nil, WithQueryParams(query))
+	req, err := s.client.newRequest(http.MethodGet, joinPath(metricsAPIPath(getReq.Organization, getReq.Database, getReq.Branch), "instant"), nil, WithQueryParams(query))
 	if err != nil {
 		return nil, fmt.Errorf("error creating request for instant branch metrics: %w", err)
 	}
@@ -266,7 +265,7 @@ func (s *metricsService) GetInstantTablets(ctx context.Context, getReq *GetInsta
 	setQueryValue(query, "keyspace", getReq.Keyspace)
 	setQueryValue(query, "shard", getReq.Shard)
 
-	req, err := s.client.newRequest(http.MethodGet, path.Join(metricsAPIPath(getReq.Organization, getReq.Database, getReq.Branch), "tablets-instant"), nil, WithQueryParams(query))
+	req, err := s.client.newRequest(http.MethodGet, joinPath(metricsAPIPath(getReq.Organization, getReq.Database, getReq.Branch), "tablets-instant"), nil, WithQueryParams(query))
 	if err != nil {
 		return nil, fmt.Errorf("error creating request for instant tablet metrics: %w", err)
 	}
@@ -293,7 +292,7 @@ func (s *metricsService) GetTagSeries(ctx context.Context, getReq *GetTagMetricS
 }
 
 func (s *metricsService) getSpecializedSeries(ctx context.Context, org, database, branch, endpoint string, query url.Values) (*MetricSeries, error) {
-	req, err := s.client.newRequest(http.MethodGet, path.Join(metricsAPIPath(org, database, branch), endpoint), nil, WithQueryParams(query))
+	req, err := s.client.newRequest(http.MethodGet, joinPath(metricsAPIPath(org, database, branch), endpoint), nil, WithQueryParams(query))
 	if err != nil {
 		return nil, fmt.Errorf("error creating request for branch %s metrics: %w", endpoint, err)
 	}
@@ -307,7 +306,7 @@ func (s *metricsService) getSpecializedSeries(ctx context.Context, org, database
 }
 
 func (s *metricsService) getRawMetrics(ctx context.Context, getReq *GetBranchMetricsRequest, endpoint string) (json.RawMessage, error) {
-	req, err := s.client.newRequest(http.MethodGet, path.Join(metricsAPIPath(getReq.Organization, getReq.Database, getReq.Branch), endpoint), nil)
+	req, err := s.client.newRequest(http.MethodGet, joinPath(metricsAPIPath(getReq.Organization, getReq.Database, getReq.Branch), endpoint), nil)
 	if err != nil {
 		return nil, fmt.Errorf("error creating request for branch %s metrics: %w", endpoint, err)
 	}
@@ -321,7 +320,7 @@ func (s *metricsService) getRawMetrics(ctx context.Context, getReq *GetBranchMet
 }
 
 func metricsAPIPath(org, db, branch string) string {
-	return path.Join("v1/organizations", org, "databases", db, "branches", branch, "metrics")
+	return joinPath("v1/organizations", org, "databases", db, "branches", branch, "metrics")
 }
 
 func setSeriesRange(query url.Values, period, from, to string, steps int) {

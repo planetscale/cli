@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"net/http"
 	"net/url"
-	"path"
 )
 
 // MoveTablesService is an interface for interacting with the MoveTables endpoints of the
@@ -157,15 +156,15 @@ type moveTablesService struct {
 var _ MoveTablesService = &moveTablesService{}
 
 func moveTablesWorkflowsAPIPath(org, db, branch string) string {
-	return path.Join(databaseBranchAPIPath(org, db, branch), "move-tables", "workflows")
+	return joinPath(databaseBranchAPIPath(org, db, branch), "move-tables", "workflows")
 }
 
 func moveTablesWorkflowAPIPath(org, db, branch, workflow string) string {
-	return path.Join(moveTablesWorkflowsAPIPath(org, db, branch), workflow)
+	return joinPath(moveTablesWorkflowsAPIPath(org, db, branch), workflow)
 }
 
 func (s *moveTablesService) List(ctx context.Context, req *MoveTablesListRequest) (*MoveTablesListOperations, error) {
-	p := path.Join(databaseBranchAPIPath(req.Organization, req.Database, req.Branch), "move-tables", "list-workflows")
+	p := joinPath(databaseBranchAPIPath(req.Organization, req.Database, req.Branch), "move-tables", "list-workflows")
 	httpReq, err := s.client.newRequest(http.MethodPost, p, req)
 	if err != nil {
 		return nil, fmt.Errorf("error creating http request: %w", err)
@@ -198,7 +197,7 @@ func (s *moveTablesService) Show(ctx context.Context, req *MoveTablesShowRequest
 }
 
 func (s *moveTablesService) Status(ctx context.Context, req *MoveTablesStatusRequest) (json.RawMessage, error) {
-	p := path.Join(moveTablesWorkflowAPIPath(req.Organization, req.Database, req.Branch, req.Workflow), "status")
+	p := joinPath(moveTablesWorkflowAPIPath(req.Organization, req.Database, req.Branch, req.Workflow), "status")
 	v := url.Values{}
 	v.Set("target_keyspace", req.TargetKeyspace)
 	httpReq, err := s.client.newRequest(http.MethodGet, p, nil, WithQueryParams(v))
@@ -213,7 +212,7 @@ func (s *moveTablesService) Status(ctx context.Context, req *MoveTablesStatusReq
 }
 
 func (s *moveTablesService) Start(ctx context.Context, req *MoveTablesStartRequest) (json.RawMessage, error) {
-	p := path.Join(moveTablesWorkflowAPIPath(req.Organization, req.Database, req.Branch, req.Workflow), "start")
+	p := joinPath(moveTablesWorkflowAPIPath(req.Organization, req.Database, req.Branch, req.Workflow), "start")
 	httpReq, err := s.client.newRequest(http.MethodPost, p, req)
 	if err != nil {
 		return nil, fmt.Errorf("error creating http request: %w", err)
@@ -226,7 +225,7 @@ func (s *moveTablesService) Start(ctx context.Context, req *MoveTablesStartReque
 }
 
 func (s *moveTablesService) Stop(ctx context.Context, req *MoveTablesStopRequest) (json.RawMessage, error) {
-	p := path.Join(moveTablesWorkflowAPIPath(req.Organization, req.Database, req.Branch, req.Workflow), "stop")
+	p := joinPath(moveTablesWorkflowAPIPath(req.Organization, req.Database, req.Branch, req.Workflow), "stop")
 	httpReq, err := s.client.newRequest(http.MethodPost, p, req)
 	if err != nil {
 		return nil, fmt.Errorf("error creating http request: %w", err)
@@ -239,22 +238,22 @@ func (s *moveTablesService) Stop(ctx context.Context, req *MoveTablesStopRequest
 }
 
 func (s *moveTablesService) SwitchTraffic(ctx context.Context, req *MoveTablesSwitchTrafficRequest) (*VtctldOperationReference, error) {
-	p := path.Join(moveTablesWorkflowAPIPath(req.Organization, req.Database, req.Branch, req.Workflow), "switch-traffic")
+	p := joinPath(moveTablesWorkflowAPIPath(req.Organization, req.Database, req.Branch, req.Workflow), "switch-traffic")
 	return s.enqueueOperation(ctx, p, req)
 }
 
 func (s *moveTablesService) ReverseTraffic(ctx context.Context, req *MoveTablesReverseTrafficRequest) (*VtctldOperationReference, error) {
-	p := path.Join(moveTablesWorkflowAPIPath(req.Organization, req.Database, req.Branch, req.Workflow), "reverse-traffic")
+	p := joinPath(moveTablesWorkflowAPIPath(req.Organization, req.Database, req.Branch, req.Workflow), "reverse-traffic")
 	return s.enqueueOperation(ctx, p, req)
 }
 
 func (s *moveTablesService) Cancel(ctx context.Context, req *MoveTablesCancelRequest) (*VtctldOperationReference, error) {
-	p := path.Join(moveTablesWorkflowAPIPath(req.Organization, req.Database, req.Branch, req.Workflow), "cancel")
+	p := joinPath(moveTablesWorkflowAPIPath(req.Organization, req.Database, req.Branch, req.Workflow), "cancel")
 	return s.enqueueOperation(ctx, p, req)
 }
 
 func (s *moveTablesService) Complete(ctx context.Context, req *MoveTablesCompleteRequest) (*VtctldOperationReference, error) {
-	p := path.Join(moveTablesWorkflowAPIPath(req.Organization, req.Database, req.Branch, req.Workflow), "complete")
+	p := joinPath(moveTablesWorkflowAPIPath(req.Organization, req.Database, req.Branch, req.Workflow), "complete")
 	return s.enqueueOperation(ctx, p, req)
 }
 

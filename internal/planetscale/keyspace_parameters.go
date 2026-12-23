@@ -4,7 +4,6 @@ import (
 	"context"
 	"fmt"
 	"net/http"
-	"path"
 	"time"
 )
 
@@ -101,7 +100,7 @@ type keyspaceConfigChangesResponse struct {
 // ListParameters returns the VTTablet and MySQL parameters of a keyspace, or
 // nil when the branch has no keyspace with that name.
 func (s *keyspacesService) ListParameters(ctx context.Context, listReq *ListKeyspaceParametersRequest) (*KeyspaceParameters, error) {
-	req, err := s.client.newRequest(http.MethodGet, path.Join(databaseBranchAPIPath(listReq.Organization, listReq.Database, listReq.Branch), "vitess-parameters"), nil)
+	req, err := s.client.newRequest(http.MethodGet, joinPath(databaseBranchAPIPath(listReq.Organization, listReq.Database, listReq.Branch), "vitess-parameters"), nil)
 	if err != nil {
 		return nil, fmt.Errorf("error creating http request: %w", err)
 	}
@@ -144,7 +143,7 @@ func (s *keyspacesService) ListConfigChanges(ctx context.Context, listReq *ListK
 }
 
 func (s *keyspacesService) GetConfigChange(ctx context.Context, getReq *GetKeyspaceConfigChangeRequest) (*VitessConfigChange, error) {
-	req, err := s.client.newRequest(http.MethodGet, path.Join(keyspaceConfigChangesAPIPath(getReq.Organization, getReq.Database, getReq.Branch, getReq.Keyspace), getReq.ID), nil)
+	req, err := s.client.newRequest(http.MethodGet, joinPath(keyspaceConfigChangesAPIPath(getReq.Organization, getReq.Database, getReq.Branch, getReq.Keyspace), getReq.ID), nil)
 	if err != nil {
 		return nil, fmt.Errorf("error creating http request: %w", err)
 	}
@@ -158,7 +157,7 @@ func (s *keyspacesService) GetConfigChange(ctx context.Context, getReq *GetKeysp
 }
 
 func (s *keyspacesService) CancelConfigChange(ctx context.Context, cancelReq *CancelKeyspaceConfigChangeRequest) error {
-	req, err := s.client.newRequest(http.MethodDelete, path.Join(keyspaceConfigChangesAPIPath(cancelReq.Organization, cancelReq.Database, cancelReq.Branch, cancelReq.Keyspace), cancelReq.ID), nil)
+	req, err := s.client.newRequest(http.MethodDelete, joinPath(keyspaceConfigChangesAPIPath(cancelReq.Organization, cancelReq.Database, cancelReq.Branch, cancelReq.Keyspace), cancelReq.ID), nil)
 	if err != nil {
 		return fmt.Errorf("error creating http request: %w", err)
 	}
@@ -167,5 +166,5 @@ func (s *keyspacesService) CancelConfigChange(ctx context.Context, cancelReq *Ca
 }
 
 func keyspaceConfigChangesAPIPath(org, db, branch, keyspace string) string {
-	return path.Join(keyspaceAPIPath(org, db, branch, keyspace), "config-changes")
+	return joinPath(keyspaceAPIPath(org, db, branch, keyspace), "config-changes")
 }

@@ -5,7 +5,6 @@ import (
 	"fmt"
 	"net/http"
 	"net/url"
-	"path"
 	"time"
 )
 
@@ -353,7 +352,7 @@ func (p *postgresBranchesService) List(ctx context.Context, listReq *ListPostgre
 
 // Get returns a single Postgres branch for the specified organization, database, and branch.
 func (p *postgresBranchesService) Get(ctx context.Context, getReq *GetPostgresBranchRequest) (*PostgresBranch, error) {
-	path := path.Join(postgresBranchesAPIPath(getReq.Organization, getReq.Database), getReq.Branch)
+	path := joinPath(postgresBranchesAPIPath(getReq.Organization, getReq.Database), getReq.Branch)
 	req, err := p.client.newRequest(http.MethodGet, path, nil)
 	if err != nil {
 		return nil, fmt.Errorf("error creating http request: %w", err)
@@ -385,7 +384,7 @@ func (p *postgresBranchesService) Update(ctx context.Context, updateReq *UpdateP
 }
 
 func (p *postgresBranchesService) Delete(ctx context.Context, deleteReq *DeletePostgresBranchRequest) error {
-	path := path.Join(postgresBranchesAPIPath(deleteReq.Organization, deleteReq.Database), deleteReq.Branch)
+	path := joinPath(postgresBranchesAPIPath(deleteReq.Organization, deleteReq.Database), deleteReq.Branch)
 
 	var opts []RequestOption
 	if deleteReq.DeleteDescendants {
@@ -405,7 +404,7 @@ func (p *postgresBranchesService) Delete(ctx context.Context, deleteReq *DeleteP
 
 // ListClusterSKUs returns a list of cluster SKUs for the specified Postgres branch.
 func (p *postgresBranchesService) ListClusterSKUs(ctx context.Context, listReq *ListBranchClusterSKUsRequest, opts ...ListOption) ([]*ClusterSKU, error) {
-	path := path.Join(postgresBranchAPIPath(listReq.Organization, listReq.Database, listReq.Branch), "cluster-size-skus")
+	path := joinPath(postgresBranchAPIPath(listReq.Organization, listReq.Database, listReq.Branch), "cluster-size-skus")
 
 	defaultOpts := defaultListOptions()
 	for _, opt := range opts {
@@ -434,7 +433,7 @@ func (p *postgresBranchesService) ListClusterSKUs(ctx context.Context, listReq *
 // request is returned when the requested configuration matches the current one
 // (the API responds 204 No Content).
 func (p *postgresBranchesService) Resize(ctx context.Context, resizeReq *ResizePostgresBranchRequest) (*PostgresBranchClusterResizeRequest, error) {
-	path := path.Join(postgresBranchAPIPath(resizeReq.Organization, resizeReq.Database, resizeReq.Branch), "changes")
+	path := joinPath(postgresBranchAPIPath(resizeReq.Organization, resizeReq.Database, resizeReq.Branch), "changes")
 	req, err := p.client.newRequest(http.MethodPatch, path, resizeReq)
 	if err != nil {
 		return nil, fmt.Errorf("error creating http request: %w", err)
@@ -458,7 +457,7 @@ func (p *postgresBranchesService) Resize(ctx context.Context, resizeReq *ResizeP
 // ListChanges returns the change requests for the specified Postgres branch,
 // most recent first.
 func (p *postgresBranchesService) ListChanges(ctx context.Context, listReq *ListPostgresBranchChangesRequest) ([]*PostgresBranchClusterResizeRequest, error) {
-	path := path.Join(postgresBranchAPIPath(listReq.Organization, listReq.Database, listReq.Branch), "changes")
+	path := joinPath(postgresBranchAPIPath(listReq.Organization, listReq.Database, listReq.Branch), "changes")
 	req, err := p.client.newRequest(http.MethodGet, path, nil)
 	if err != nil {
 		return nil, fmt.Errorf("error creating http request: %w", err)
@@ -474,7 +473,7 @@ func (p *postgresBranchesService) ListChanges(ctx context.Context, listReq *List
 
 // GetChange returns a single change request for the specified Postgres branch.
 func (p *postgresBranchesService) GetChange(ctx context.Context, getReq *GetPostgresBranchChangeRequest) (*PostgresBranchClusterResizeRequest, error) {
-	path := path.Join(postgresBranchAPIPath(getReq.Organization, getReq.Database, getReq.Branch), "changes", getReq.ID)
+	path := joinPath(postgresBranchAPIPath(getReq.Organization, getReq.Database, getReq.Branch), "changes", getReq.ID)
 	req, err := p.client.newRequest(http.MethodGet, path, nil)
 	if err != nil {
 		return nil, fmt.Errorf("error creating http request: %w", err)
@@ -491,7 +490,7 @@ func (p *postgresBranchesService) GetChange(ctx context.Context, getReq *GetPost
 // CancelChanges cancels the queued change requests for the specified Postgres
 // branch.
 func (p *postgresBranchesService) CancelChanges(ctx context.Context, cancelReq *CancelPostgresBranchChangesRequest) error {
-	path := path.Join(postgresBranchAPIPath(cancelReq.Organization, cancelReq.Database, cancelReq.Branch), "changes")
+	path := joinPath(postgresBranchAPIPath(cancelReq.Organization, cancelReq.Database, cancelReq.Branch), "changes")
 	req, err := p.client.newRequest(http.MethodDelete, path, nil)
 	if err != nil {
 		return fmt.Errorf("error creating http request: %w", err)
@@ -504,7 +503,7 @@ func (p *postgresBranchesService) CancelChanges(ctx context.Context, cancelReq *
 // Postgres branch. Pending values from a queued change request are reflected
 // in the returned parameters.
 func (p *postgresBranchesService) ListParameters(ctx context.Context, listReq *ListPostgresParametersRequest) ([]*PostgresParameter, error) {
-	path := path.Join(postgresBranchAPIPath(listReq.Organization, listReq.Database, listReq.Branch), "parameters")
+	path := joinPath(postgresBranchAPIPath(listReq.Organization, listReq.Database, listReq.Branch), "parameters")
 
 	v := url.Values{}
 	if listReq.Extension != nil {
@@ -532,7 +531,7 @@ func (p *postgresBranchesService) ListParameters(ctx context.Context, listReq *L
 // ListExtensions returns extensions available on the Postgres branch's cluster
 // image. The API returns a bare JSON array.
 func (p *postgresBranchesService) ListExtensions(ctx context.Context, listReq *ListPostgresExtensionsRequest) ([]*PostgresExtension, error) {
-	path := path.Join(postgresBranchAPIPath(listReq.Organization, listReq.Database, listReq.Branch), "extensions")
+	path := joinPath(postgresBranchAPIPath(listReq.Organization, listReq.Database, listReq.Branch), "extensions")
 	req, err := p.client.newRequest(http.MethodGet, path, nil)
 	if err != nil {
 		return nil, fmt.Errorf("error creating http request: %w", err)
@@ -548,7 +547,7 @@ func (p *postgresBranchesService) ListExtensions(ctx context.Context, listReq *L
 
 // Schema returns the schema for the specified Postgres branch.
 func (p *postgresBranchesService) Schema(ctx context.Context, schemaReq *PostgresBranchSchemaRequest) ([]*PostgresBranchSchema, error) {
-	path := path.Join(postgresBranchAPIPath(schemaReq.Organization, schemaReq.Database, schemaReq.Branch), "schema")
+	path := joinPath(postgresBranchAPIPath(schemaReq.Organization, schemaReq.Database, schemaReq.Branch), "schema")
 	v := url.Values{}
 	if schemaReq.Namespace != "" {
 		v.Set("namespace", schemaReq.Namespace)
@@ -568,9 +567,9 @@ func (p *postgresBranchesService) Schema(ctx context.Context, schemaReq *Postgre
 }
 
 func postgresBranchesAPIPath(org, db string) string {
-	return path.Join(databasesAPIPath(org), db, "branches")
+	return joinPath(databasesAPIPath(org), db, "branches")
 }
 
 func postgresBranchAPIPath(org, db, branch string) string {
-	return path.Join(postgresBranchesAPIPath(org, db), branch)
+	return joinPath(postgresBranchesAPIPath(org, db), branch)
 }

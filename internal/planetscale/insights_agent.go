@@ -4,7 +4,6 @@ import (
 	"context"
 	"net/http"
 	"net/url"
-	"path"
 	"strconv"
 	"time"
 )
@@ -325,12 +324,12 @@ func (s *insightsAgentService) CreateRun(ctx context.Context, request *CreateIns
 
 func (s *insightsAgentService) CancelRun(ctx context.Context, request *CancelInsightsAgentRunRequest) (*InsightsAgentRun, error) {
 	runPath := insightsAgentRunAPIPath(request.Organization, request.Database, request.Branch, request.Number)
-	return s.runRequest(ctx, http.MethodPost, path.Join(runPath, "cancel"), nil)
+	return s.runRequest(ctx, http.MethodPost, joinPath(runPath, "cancel"), nil)
 }
 
 func (s *insightsAgentService) RateRun(ctx context.Context, request *RateInsightsAgentRunRequest) (*InsightsAgentRunFeedback, error) {
 	runPath := insightsAgentRunAPIPath(request.Organization, request.Database, request.Branch, request.Number)
-	req, err := s.client.newRequest(http.MethodPut, path.Join(runPath, "feedback"), request)
+	req, err := s.client.newRequest(http.MethodPut, joinPath(runPath, "feedback"), request)
 	if err != nil {
 		return nil, err
 	}
@@ -356,7 +355,7 @@ func (s *insightsAgentService) ListSchedules(ctx context.Context, request *ListI
 }
 
 func (s *insightsAgentService) UpdateSchedule(ctx context.Context, request *UpdateInsightsAgentScheduleRequest) (*InsightsAgentSchedule, error) {
-	schedulePath := path.Join(insightsAgentSchedulesAPIPath(request.Organization, request.Database, request.Branch), url.PathEscape(request.RunType))
+	schedulePath := joinPath(insightsAgentSchedulesAPIPath(request.Organization, request.Database, request.Branch), url.PathEscape(request.RunType))
 	req, err := s.client.newRequest(http.MethodPatch, schedulePath, request)
 	if err != nil {
 		return nil, err
@@ -375,12 +374,12 @@ func (s *insightsAgentService) ListSuggestions(ctx context.Context, request *Lis
 
 func (s *insightsAgentService) AcceptSuggestions(ctx context.Context, request *AcceptInsightsAgentSuggestionsRequest) ([]*InsightsAgentSuggestion, error) {
 	suggestionsPath := insightsAgentSuggestionsAPIPath(request.Organization, request.Database, request.Branch, request.Number)
-	return s.suggestionsRequest(ctx, http.MethodPost, path.Join(suggestionsPath, "accept"), request)
+	return s.suggestionsRequest(ctx, http.MethodPost, joinPath(suggestionsPath, "accept"), request)
 }
 
 func (s *insightsAgentService) DismissSuggestion(ctx context.Context, request *DismissInsightsAgentSuggestionRequest) (*InsightsAgentSuggestion, error) {
 	suggestionsPath := insightsAgentSuggestionsAPIPath(request.Organization, request.Database, request.Branch, request.Number)
-	req, err := s.client.newRequest(http.MethodPost, path.Join(suggestionsPath, url.PathEscape(request.ID), "dismiss"), nil)
+	req, err := s.client.newRequest(http.MethodPost, joinPath(suggestionsPath, url.PathEscape(request.ID), "dismiss"), nil)
 	if err != nil {
 		return nil, err
 	}
@@ -419,21 +418,21 @@ func (s *insightsAgentService) runRequest(ctx context.Context, method, apiPath s
 }
 
 func insightsAgentAPIPath(org, db, branch string) string {
-	return path.Join(insightsAPIPath(org, db, branch), "agent")
+	return joinPath(insightsAPIPath(org, db, branch), "agent")
 }
 
 func insightsAgentRunsAPIPath(org, db, branch string) string {
-	return path.Join(insightsAgentAPIPath(org, db, branch), "runs")
+	return joinPath(insightsAgentAPIPath(org, db, branch), "runs")
 }
 
 func insightsAgentRunAPIPath(org, db, branch string, number int) string {
-	return path.Join(insightsAgentRunsAPIPath(org, db, branch), strconv.Itoa(number))
+	return joinPath(insightsAgentRunsAPIPath(org, db, branch), strconv.Itoa(number))
 }
 
 func insightsAgentSuggestionsAPIPath(org, db, branch string, number int) string {
-	return path.Join(insightsAgentRunAPIPath(org, db, branch, number), "suggestions")
+	return joinPath(insightsAgentRunAPIPath(org, db, branch, number), "suggestions")
 }
 
 func insightsAgentSchedulesAPIPath(org, db, branch string) string {
-	return path.Join(insightsAgentAPIPath(org, db, branch), "schedules")
+	return joinPath(insightsAgentAPIPath(org, db, branch), "schedules")
 }

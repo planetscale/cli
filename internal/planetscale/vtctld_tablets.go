@@ -5,7 +5,6 @@ import (
 	"fmt"
 	"net/http"
 	"net/url"
-	"path"
 	"strings"
 )
 
@@ -46,7 +45,7 @@ type ListBranchTabletsRequest struct {
 }
 
 func tabletsAPIPath(org, db, branch string) string {
-	return path.Join(databaseBranchAPIPath(org, db, branch), "tablets")
+	return joinPath(databaseBranchAPIPath(org, db, branch), "tablets")
 }
 
 func (s *vtctldService) ListTablets(ctx context.Context, req *ListBranchTabletsRequest) ([]*TabletGroup, error) {

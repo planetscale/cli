@@ -4,7 +4,6 @@ import (
 	"context"
 	"fmt"
 	"net/http"
-	"path"
 	"time"
 )
 
@@ -113,7 +112,7 @@ func (s *postgresBouncersService) ListRestarts(ctx context.Context, listReq *Lis
 
 // GetRestart fetches one restart of a PgBouncer.
 func (s *postgresBouncersService) GetRestart(ctx context.Context, getReq *GetPostgresBouncerRestartRequest) (*PostgresBouncerRestart, error) {
-	req, err := s.client.newRequest(http.MethodGet, path.Join(postgresBouncerRestartsAPIPath(getReq.Organization, getReq.Database, getReq.Branch, getReq.Bouncer), getReq.ID), nil)
+	req, err := s.client.newRequest(http.MethodGet, joinPath(postgresBouncerRestartsAPIPath(getReq.Organization, getReq.Database, getReq.Branch, getReq.Bouncer), getReq.ID), nil)
 	if err != nil {
 		return nil, fmt.Errorf("error creating request for get postgres bouncer restart: %w", err)
 	}
@@ -127,5 +126,5 @@ func (s *postgresBouncersService) GetRestart(ctx context.Context, getReq *GetPos
 }
 
 func postgresBouncerRestartsAPIPath(org, db, branch, bouncer string) string {
-	return path.Join(postgresBouncerAPIPath(org, db, branch, bouncer), "restarts")
+	return joinPath(postgresBouncerAPIPath(org, db, branch, bouncer), "restarts")
 }

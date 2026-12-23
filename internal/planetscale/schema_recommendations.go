@@ -3,7 +3,6 @@ package planetscale
 import (
 	"context"
 	"net/http"
-	"path"
 	"time"
 )
 
@@ -117,13 +116,13 @@ func (s *schemaRecommendationService) Dismiss(ctx context.Context, request *Dism
 }
 
 func schemaRecommendationsAPIPath(org, db string) string {
-	return path.Join("v1/organizations", org, "databases", db, "schema-recommendations")
+	return joinPath("v1/organizations", org, "databases", db, "schema-recommendations")
 }
 
 func schemaRecommendationAPIPath(org, db, id string) string {
-	return path.Join(schemaRecommendationsAPIPath(org, db), id)
+	return joinPath(schemaRecommendationsAPIPath(org, db), id)
 }
 
 func dismissSchemaRecommendationAPIPath(org, db, id string) string {
-	return path.Join(schemaRecommendationAPIPath(org, db, id), "dismiss")
+	return joinPath(schemaRecommendationAPIPath(org, db, id), "dismiss")
 }

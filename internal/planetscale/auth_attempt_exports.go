@@ -7,7 +7,6 @@ import (
 	"fmt"
 	"io"
 	"net/http"
-	"path"
 	"strconv"
 	"strings"
 	"time"
@@ -107,7 +106,7 @@ func (s *authAttemptExportsService) GetExport(ctx context.Context, getReq *GetAu
 }
 
 func (s *authAttemptExportsService) DownloadExport(ctx context.Context, downloadReq *DownloadAuthAttemptExportRequest) (io.ReadCloser, error) {
-	reqPath := path.Join(authAttemptExportAPIPath(downloadReq.Organization, downloadReq.Export), "download")
+	reqPath := joinPath(authAttemptExportAPIPath(downloadReq.Organization, downloadReq.Export), "download")
 	req, err := s.client.newRequest(http.MethodGet, reqPath, nil)
 	if err != nil {
 		return nil, fmt.Errorf("error creating http request: %w", err)
@@ -136,11 +135,11 @@ func authAttemptExportExpiredError(err error) error {
 }
 
 func authAttemptExportsAPIPath(org string) string {
-	return path.Join("v1/organizations", org, "auth-attempt-exports")
+	return joinPath("v1/organizations", org, "auth-attempt-exports")
 }
 
 func authAttemptExportAPIPath(org, export string) string {
-	return path.Join(authAttemptExportsAPIPath(org), export)
+	return joinPath(authAttemptExportsAPIPath(org), export)
 }
 
 func parseRetryAfter(value string) time.Duration {

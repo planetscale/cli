@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/http"
-	"path"
 	"time"
 )
 
@@ -68,11 +67,11 @@ type DeleteOrganizationCustomRoleRequest struct {
 }
 
 func organizationCustomRolesAPIPath(org string) string {
-	return path.Join(organizationsAPIPath, org, "custom-roles")
+	return joinPath(organizationsAPIPath, org, "custom-roles")
 }
 
 func organizationCustomRoleAPIPath(org, slug string) string {
-	return path.Join(organizationCustomRolesAPIPath(org), slug)
+	return joinPath(organizationCustomRolesAPIPath(org), slug)
 }
 
 func (o *organizationsService) ListCustomRoles(ctx context.Context, listReq *ListOrganizationCustomRolesRequest, opts ...ListOption) ([]*OrganizationCustomRole, error) {

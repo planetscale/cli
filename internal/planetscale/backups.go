@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"net/http"
 	"net/url"
-	"path"
 	"strconv"
 	"time"
 )
@@ -187,9 +186,9 @@ func (d *backupsService) Delete(ctx context.Context, deleteReq *DeleteBackupRequ
 }
 
 func backupsAPIPath(org, db, branch string) string {
-	return path.Join(databaseBranchAPIPath(org, db, branch), "backups")
+	return joinPath(databaseBranchAPIPath(org, db, branch), "backups")
 }
 
 func backupAPIPath(org, db, branch, backup string) string {
-	return path.Join(backupsAPIPath(org, db, branch), backup)
+	return joinPath(backupsAPIPath(org, db, branch), backup)
 }

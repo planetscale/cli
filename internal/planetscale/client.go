@@ -618,6 +618,10 @@ func WithQueryParams(params url.Values) RequestOption {
 }
 
 func (c *Client) newRequest(method string, path string, body interface{}, opts ...RequestOption) (*http.Request, error) {
+	if err := validatePath(path); err != nil {
+		return nil, err
+	}
+
 	u, err := c.baseURL.Parse(path)
 	if err != nil {
 		return nil, err

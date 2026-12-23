@@ -6,7 +6,6 @@ import (
 	"io"
 	"net/http"
 	"net/url"
-	"path"
 
 	"github.com/hashicorp/go-cleanhttp"
 )
@@ -54,7 +53,7 @@ func NewLogsService(client *Client) *logsService {
 
 // CreateSignature returns a signed branch logs URL.
 func (s *logsService) CreateSignature(ctx context.Context, createReq *CreateLogSignatureRequest) (*LogSignature, error) {
-	reqPath := path.Join(databaseBranchAPIPath(createReq.Organization, createReq.Database, createReq.Branch), "logs/signatures")
+	reqPath := joinPath(databaseBranchAPIPath(createReq.Organization, createReq.Database, createReq.Branch), "logs/signatures")
 	req, err := s.client.newRequest(http.MethodPost, reqPath, nil)
 	if err != nil {
 		return nil, fmt.Errorf("creating log signature request: %w", err)

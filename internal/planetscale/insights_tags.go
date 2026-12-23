@@ -3,7 +3,6 @@ package planetscale
 import (
 	"context"
 	"net/http"
-	"path"
 )
 
 // QueryTag is a tag key observed on branch queries (sqlcommenter / system).
@@ -161,13 +160,13 @@ func (s *queryInsightsService) ListTagSummaries(ctx context.Context, request *Li
 }
 
 func insightsTagsAPIPath(org, db, branch string) string {
-	return path.Join(insightsAPIPath(org, db, branch), "tags")
+	return joinPath(insightsAPIPath(org, db, branch), "tags")
 }
 
 func insightsTagAPIPath(org, db, branch, tag string) string {
-	return path.Join(insightsTagsAPIPath(org, db, branch), tag)
+	return joinPath(insightsTagsAPIPath(org, db, branch), tag)
 }
 
 func insightsTagSummariesAPIPath(org, db, branch string) string {
-	return path.Join(insightsTagsAPIPath(org, db, branch), "summaries")
+	return joinPath(insightsTagsAPIPath(org, db, branch), "summaries")
 }

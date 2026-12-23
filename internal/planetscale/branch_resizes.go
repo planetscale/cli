@@ -4,7 +4,6 @@ import (
 	"context"
 	"fmt"
 	"net/http"
-	"path"
 	"time"
 )
 
@@ -75,7 +74,7 @@ type branchResizesResponse struct {
 }
 
 func branchResizesAPIPath(org, db, branch string) string {
-	return path.Join(databaseBranchAPIPath(org, db, branch), "resizes")
+	return joinPath(databaseBranchAPIPath(org, db, branch), "resizes")
 }
 
 // Resize queues or updates a VTGate resize for a Vitess branch.

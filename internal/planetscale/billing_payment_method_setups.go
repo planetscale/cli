@@ -4,7 +4,6 @@ import (
 	"context"
 	"fmt"
 	"net/http"
-	"path"
 	"time"
 )
 
@@ -65,9 +64,9 @@ func (s *billingPaymentMethodSetupsService) Get(ctx context.Context, getReq *Get
 }
 
 func billingPaymentMethodSetupsAPIPath(org string) string {
-	return path.Join("v1/organizations", org, "billing/payment-method-setups")
+	return joinPath("v1/organizations", org, "billing/payment-method-setups")
 }
 
 func billingPaymentMethodSetupAPIPath(org, setup string) string {
-	return path.Join(billingPaymentMethodSetupsAPIPath(org), setup)
+	return joinPath(billingPaymentMethodSetupsAPIPath(org), setup)
 }

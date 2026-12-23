@@ -4,7 +4,6 @@ import (
 	"context"
 	"fmt"
 	"net/http"
-	"path"
 	"time"
 )
 
@@ -179,13 +178,13 @@ func (s *maintenanceSchedulesService) ListWindows(ctx context.Context, listReq *
 }
 
 func maintenanceSchedulesAPIPath(org, db string) string {
-	return path.Join("v1/organizations", org, "databases", db, "maintenance-schedules")
+	return joinPath("v1/organizations", org, "databases", db, "maintenance-schedules")
 }
 
 func maintenanceScheduleAPIPath(org, db, schedule string) string {
-	return path.Join(maintenanceSchedulesAPIPath(org, db), schedule)
+	return joinPath(maintenanceSchedulesAPIPath(org, db), schedule)
 }
 
 func maintenanceWindowsAPIPath(org, db, schedule string) string {
-	return path.Join(maintenanceScheduleAPIPath(org, db, schedule), "windows")
+	return joinPath(maintenanceScheduleAPIPath(org, db, schedule), "windows")
 }

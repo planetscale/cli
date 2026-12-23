@@ -5,7 +5,6 @@ import (
 	"fmt"
 	"net/http"
 	"net/url"
-	"path"
 	"time"
 )
 
@@ -247,7 +246,7 @@ func NewDatabaseBranchesService(client *Client) *databaseBranchesService {
 }
 
 func (d *databaseBranchesService) Diff(ctx context.Context, diffReq *DiffBranchRequest) ([]*Diff, error) {
-	path := path.Join(databaseBranchAPIPath(diffReq.Organization, diffReq.Database, diffReq.Branch), "diff")
+	path := joinPath(databaseBranchAPIPath(diffReq.Organization, diffReq.Database, diffReq.Branch), "diff")
 	req, err := d.client.newRequest(http.MethodGet, path, nil)
 	if err != nil {
 		return nil, fmt.Errorf("error creating http request: %w", err)
@@ -267,7 +266,7 @@ type schemaResponse struct {
 }
 
 func (d *databaseBranchesService) Schema(ctx context.Context, schemaReq *BranchSchemaRequest) ([]*Diff, error) {
-	path := path.Join(databaseBranchAPIPath(schemaReq.Organization, schemaReq.Database, schemaReq.Branch), "schema")
+	path := joinPath(databaseBranchAPIPath(schemaReq.Organization, schemaReq.Database, schemaReq.Branch), "schema")
 	v := url.Values{}
 	if schemaReq.Keyspace != "" {
 		v.Add("keyspace", schemaReq.Keyspace)
@@ -287,7 +286,7 @@ func (d *databaseBranchesService) Schema(ctx context.Context, schemaReq *BranchS
 }
 
 func (d *databaseBranchesService) RoutingRules(ctx context.Context, routingRulesReq *BranchRoutingRulesRequest) (*RoutingRules, error) {
-	path := path.Join(databaseBranchAPIPath(routingRulesReq.Organization, routingRulesReq.Database, routingRulesReq.Branch), "routing-rules")
+	path := joinPath(databaseBranchAPIPath(routingRulesReq.Organization, routingRulesReq.Database, routingRulesReq.Branch), "routing-rules")
 
 	req, err := d.client.newRequest(http.MethodGet, path, nil)
 	if err != nil {
@@ -303,7 +302,7 @@ func (d *databaseBranchesService) RoutingRules(ctx context.Context, routingRules
 }
 
 func (d *databaseBranchesService) UpdateRoutingRules(ctx context.Context, updateRoutingRulesReq *UpdateBranchRoutingRulesRequest) (*RoutingRules, error) {
-	path := path.Join(databaseBranchAPIPath(updateRoutingRulesReq.Organization, updateRoutingRulesReq.Database, updateRoutingRulesReq.Branch), "routing-rules")
+	path := joinPath(databaseBranchAPIPath(updateRoutingRulesReq.Organization, updateRoutingRulesReq.Database, updateRoutingRulesReq.Branch), "routing-rules")
 
 	req, err := d.client.newRequest(http.MethodPatch, path, updateRoutingRulesReq)
 	if err != nil {
@@ -337,7 +336,7 @@ func (d *databaseBranchesService) Create(ctx context.Context, createReq *CreateD
 
 // Get returns a database branch for an organization's database.
 func (d *databaseBranchesService) Get(ctx context.Context, getReq *GetDatabaseBranchRequest) (*DatabaseBranch, error) {
-	path := path.Join(databaseBranchesAPIPath(getReq.Organization, getReq.Database), getReq.Branch)
+	path := joinPath(databaseBranchesAPIPath(getReq.Organization, getReq.Database), getReq.Branch)
 	req, err := d.client.newRequest(http.MethodGet, path, nil)
 	if err != nil {
 		return nil, fmt.Errorf("error creating http request: %w", err)
@@ -395,7 +394,7 @@ func (d *databaseBranchesService) List(ctx context.Context, listReq *ListDatabas
 
 // Delete deletes a database branch from an organization's database.
 func (d *databaseBranchesService) Delete(ctx context.Context, deleteReq *DeleteDatabaseBranchRequest) error {
-	path := path.Join(databaseBranchesAPIPath(deleteReq.Organization, deleteReq.Database), deleteReq.Branch)
+	path := joinPath(databaseBranchesAPIPath(deleteReq.Organization, deleteReq.Database), deleteReq.Branch)
 
 	var opts []RequestOption
 	if deleteReq.DeleteDescendants {
@@ -415,7 +414,7 @@ func (d *databaseBranchesService) Delete(ctx context.Context, deleteReq *DeleteD
 
 // RefreshSchema refreshes the schema for a
 func (d *databaseBranchesService) RefreshSchema(ctx context.Context, refreshReq *RefreshSchemaRequest) error {
-	path := path.Join(databaseBranchesAPIPath(refreshReq.Organization, refreshReq.Database), refreshReq.Branch, "refresh-schema")
+	path := joinPath(databaseBranchesAPIPath(refreshReq.Organization, refreshReq.Database), refreshReq.Branch, "refresh-schema")
 	req, err := d.client.newRequest(http.MethodPost, path, nil)
 	if err != nil {
 		return fmt.Errorf("error creating http request: %w", err)
@@ -430,7 +429,7 @@ func (d *databaseBranchesService) RefreshSchema(ctx context.Context, refreshReq 
 
 // Promote promotes a branch from development to production.
 func (d *databaseBranchesService) Promote(ctx context.Context, promoteReq *PromoteRequest) (*DatabaseBranch, error) {
-	path := path.Join(databaseBranchAPIPath(promoteReq.Organization, promoteReq.Database, promoteReq.Branch), "promote")
+	path := joinPath(databaseBranchAPIPath(promoteReq.Organization, promoteReq.Database, promoteReq.Branch), "promote")
 	req, err := d.client.newRequest(http.MethodPost, path, promoteReq)
 	if err != nil {
 		return nil, fmt.Errorf("error creating request for branch promotion: %w", err)
@@ -448,7 +447,7 @@ func (d *databaseBranchesService) Promote(ctx context.Context, promoteReq *Promo
 // EnableSafeMigrations enables safe migrations for a production branch. This
 // will prevent DDL statements from being performed on the branch.
 func (d *databaseBranchesService) EnableSafeMigrations(ctx context.Context, enableReq *EnableSafeMigrationsRequest) (*DatabaseBranch, error) {
-	path := path.Join(databaseBranchAPIPath(enableReq.Organization, enableReq.Database, enableReq.Branch), "safe-migrations")
+	path := joinPath(databaseBranchAPIPath(enableReq.Organization, enableReq.Database, enableReq.Branch), "safe-migrations")
 	req, err := d.client.newRequest(http.MethodPost, path, nil)
 	if err != nil {
 		return nil, fmt.Errorf("error creating request for enabling safe migrations: %w", err)
@@ -466,7 +465,7 @@ func (d *databaseBranchesService) EnableSafeMigrations(ctx context.Context, enab
 // DisableSafeMigrations disables safe migrations for a production branch. This
 // will allow DDL statements to be performed on the branch.
 func (d *databaseBranchesService) DisableSafeMigrations(ctx context.Context, disableReq *DisableSafeMigrationsRequest) (*DatabaseBranch, error) {
-	path := path.Join(databaseBranchAPIPath(disableReq.Organization, disableReq.Database, disableReq.Branch), "safe-migrations")
+	path := joinPath(databaseBranchAPIPath(disableReq.Organization, disableReq.Database, disableReq.Branch), "safe-migrations")
 	req, err := d.client.newRequest(http.MethodDelete, path, nil)
 	if err != nil {
 		return nil, fmt.Errorf("error creating request for disabling safe migrations: %w", err)
@@ -485,7 +484,7 @@ func (d *databaseBranchesService) DisableSafeMigrations(ctx context.Context, dis
 // to an Enterprise organization, it will return a demote request and require a
 // second call by a different admin in order to complete demotion.
 func (d *databaseBranchesService) Demote(ctx context.Context, demoteReq *DemoteRequest) (*DatabaseBranch, error) {
-	path := path.Join(databaseBranchAPIPath(demoteReq.Organization, demoteReq.Database, demoteReq.Branch), "demote")
+	path := joinPath(databaseBranchAPIPath(demoteReq.Organization, demoteReq.Database, demoteReq.Branch), "demote")
 	req, err := d.client.newRequest(http.MethodPost, path, demoteReq)
 	if err != nil {
 		return nil, fmt.Errorf("error creating request for branch demotion: %w", err)
@@ -508,7 +507,7 @@ type lintSchemaResponse struct {
 // LintSchema lints the current schema of a branch and returns any errors that
 // may be present.
 func (d *databaseBranchesService) LintSchema(ctx context.Context, lintReq *LintSchemaRequest) ([]*SchemaLintError, error) {
-	path := path.Join(databaseBranchAPIPath(lintReq.Organization, lintReq.Database, lintReq.Branch), "schema", "lint")
+	path := joinPath(databaseBranchAPIPath(lintReq.Organization, lintReq.Database, lintReq.Branch), "schema", "lint")
 	req, err := d.client.newRequest(http.MethodGet, path, nil)
 	if err != nil {
 		return nil, fmt.Errorf("error creating request for linting branch schema: %w", err)
@@ -524,7 +523,7 @@ func (d *databaseBranchesService) LintSchema(ctx context.Context, lintReq *LintS
 }
 
 func (o *databaseBranchesService) ListClusterSKUs(ctx context.Context, listReq *ListBranchClusterSKUsRequest, opts ...ListOption) ([]*ClusterSKU, error) {
-	path := path.Join(databaseBranchAPIPath(listReq.Organization, listReq.Database, listReq.Branch), "cluster-size-skus")
+	path := joinPath(databaseBranchAPIPath(listReq.Organization, listReq.Database, listReq.Branch), "cluster-size-skus")
 
 	defaultOpts := defaultListOptions()
 	for _, opt := range opts {
@@ -548,9 +547,9 @@ func (o *databaseBranchesService) ListClusterSKUs(ctx context.Context, listReq *
 }
 
 func databaseBranchesAPIPath(org, db string) string {
-	return path.Join(databasesAPIPath(org), db, "branches")
+	return joinPath(databasesAPIPath(org), db, "branches")
 }
 
 func databaseBranchAPIPath(org, db, branch string) string {
-	return path.Join(databaseBranchesAPIPath(org, db), branch)
+	return joinPath(databaseBranchesAPIPath(org, db), branch)
 }

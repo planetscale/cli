@@ -4,7 +4,6 @@ import (
 	"context"
 	"fmt"
 	"net/http"
-	"path"
 	"time"
 )
 
@@ -138,7 +137,7 @@ func (s *nekiSidecarsService) Update(ctx context.Context, r *UpdateNekiSidecarRe
 }
 
 func (s *nekiSidecarsService) ListParameters(ctx context.Context, r *ListNekiSidecarParametersRequest) ([]*NekiParameter, error) {
-	request, err := s.client.newRequest(http.MethodGet, path.Join(nekiSidecarAPIPath(r.Organization, r.Database, r.Branch, r.Sidecar), "parameters"), nil)
+	request, err := s.client.newRequest(http.MethodGet, joinPath(nekiSidecarAPIPath(r.Organization, r.Database, r.Branch, r.Sidecar), "parameters"), nil)
 	if err != nil {
 		return nil, fmt.Errorf("error creating request to list sidecar parameters: %w", err)
 	}
@@ -186,17 +185,17 @@ func (s *nekiSidecarsService) CancelChange(ctx context.Context, r *CancelNekiSid
 }
 
 func nekiSidecarsAPIPath(org, database, branch string) string {
-	return path.Join(databaseBranchAPIPath(org, database, branch), "sidecars")
+	return joinPath(databaseBranchAPIPath(org, database, branch), "sidecars")
 }
 
 func nekiSidecarAPIPath(org, database, branch, sidecar string) string {
-	return path.Join(nekiSidecarsAPIPath(org, database, branch), sidecar)
+	return joinPath(nekiSidecarsAPIPath(org, database, branch), sidecar)
 }
 
 func nekiSidecarChangesAPIPath(org, database, branch, sidecar string) string {
-	return path.Join(nekiSidecarAPIPath(org, database, branch, sidecar), "changes")
+	return joinPath(nekiSidecarAPIPath(org, database, branch, sidecar), "changes")
 }
 
 func nekiSidecarChangeAPIPath(org, database, branch, sidecar, change string) string {
-	return path.Join(nekiSidecarChangesAPIPath(org, database, branch, sidecar), change)
+	return joinPath(nekiSidecarChangesAPIPath(org, database, branch, sidecar), change)
 }

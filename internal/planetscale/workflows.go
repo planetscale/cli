@@ -4,7 +4,6 @@ import (
 	"context"
 	"fmt"
 	"net/http"
-	"path"
 	"time"
 )
 
@@ -268,7 +267,7 @@ func (ws *workflowsService) Create(ctx context.Context, createReq *CreateWorkflo
 }
 
 func (ws *workflowsService) VerifyData(ctx context.Context, verifyDataReq *VerifyDataWorkflowRequest) (*Workflow, error) {
-	pathStr := path.Join(workflowAPIPath(verifyDataReq.Organization, verifyDataReq.Database, verifyDataReq.WorkflowNumber), "verify-data")
+	pathStr := joinPath(workflowAPIPath(verifyDataReq.Organization, verifyDataReq.Database, verifyDataReq.WorkflowNumber), "verify-data")
 	req, err := ws.client.newRequest(http.MethodPatch, pathStr, nil)
 	if err != nil {
 		return nil, fmt.Errorf("error creating http request: %w", err)
@@ -284,7 +283,7 @@ func (ws *workflowsService) VerifyData(ctx context.Context, verifyDataReq *Verif
 }
 
 func (ws *workflowsService) SwitchReplicas(ctx context.Context, switchReplicasReq *SwitchReplicasWorkflowRequest) (*Workflow, error) {
-	pathStr := path.Join(workflowAPIPath(switchReplicasReq.Organization, switchReplicasReq.Database, switchReplicasReq.WorkflowNumber), "switch-replicas")
+	pathStr := joinPath(workflowAPIPath(switchReplicasReq.Organization, switchReplicasReq.Database, switchReplicasReq.WorkflowNumber), "switch-replicas")
 	req, err := ws.client.newRequest(http.MethodPatch, pathStr, nil)
 	if err != nil {
 		return nil, fmt.Errorf("error creating http request: %w", err)
@@ -300,7 +299,7 @@ func (ws *workflowsService) SwitchReplicas(ctx context.Context, switchReplicasRe
 }
 
 func (ws *workflowsService) SwitchPrimaries(ctx context.Context, switchPrimariesReq *SwitchPrimariesWorkflowRequest) (*Workflow, error) {
-	pathStr := path.Join(workflowAPIPath(switchPrimariesReq.Organization, switchPrimariesReq.Database, switchPrimariesReq.WorkflowNumber), "switch-primaries")
+	pathStr := joinPath(workflowAPIPath(switchPrimariesReq.Organization, switchPrimariesReq.Database, switchPrimariesReq.WorkflowNumber), "switch-primaries")
 	req, err := ws.client.newRequest(http.MethodPatch, pathStr, nil)
 	if err != nil {
 		return nil, fmt.Errorf("error creating http request: %w", err)
@@ -316,7 +315,7 @@ func (ws *workflowsService) SwitchPrimaries(ctx context.Context, switchPrimaries
 }
 
 func (ws *workflowsService) ReverseTraffic(ctx context.Context, reverseTrafficReq *ReverseTrafficWorkflowRequest) (*Workflow, error) {
-	pathStr := path.Join(workflowAPIPath(reverseTrafficReq.Organization, reverseTrafficReq.Database, reverseTrafficReq.WorkflowNumber), "reverse-traffic")
+	pathStr := joinPath(workflowAPIPath(reverseTrafficReq.Organization, reverseTrafficReq.Database, reverseTrafficReq.WorkflowNumber), "reverse-traffic")
 	req, err := ws.client.newRequest(http.MethodPatch, pathStr, nil)
 	if err != nil {
 		return nil, fmt.Errorf("error creating http request: %w", err)
@@ -332,7 +331,7 @@ func (ws *workflowsService) ReverseTraffic(ctx context.Context, reverseTrafficRe
 }
 
 func (ws *workflowsService) Cutover(ctx context.Context, cutoverReq *CutoverWorkflowRequest) (*Workflow, error) {
-	pathStr := path.Join(workflowAPIPath(cutoverReq.Organization, cutoverReq.Database, cutoverReq.WorkflowNumber), "cutover")
+	pathStr := joinPath(workflowAPIPath(cutoverReq.Organization, cutoverReq.Database, cutoverReq.WorkflowNumber), "cutover")
 	req, err := ws.client.newRequest(http.MethodPatch, pathStr, nil)
 	if err != nil {
 		return nil, fmt.Errorf("error creating http request: %w", err)
@@ -348,7 +347,7 @@ func (ws *workflowsService) Cutover(ctx context.Context, cutoverReq *CutoverWork
 }
 
 func (ws *workflowsService) ReverseCutover(ctx context.Context, reverseCutoverReq *ReverseCutoverWorkflowRequest) (*Workflow, error) {
-	pathStr := path.Join(workflowAPIPath(reverseCutoverReq.Organization, reverseCutoverReq.Database, reverseCutoverReq.WorkflowNumber), "reverse-cutover")
+	pathStr := joinPath(workflowAPIPath(reverseCutoverReq.Organization, reverseCutoverReq.Database, reverseCutoverReq.WorkflowNumber), "reverse-cutover")
 	req, err := ws.client.newRequest(http.MethodPatch, pathStr, nil)
 	if err != nil {
 		return nil, fmt.Errorf("error creating http request: %w", err)
@@ -364,7 +363,7 @@ func (ws *workflowsService) ReverseCutover(ctx context.Context, reverseCutoverRe
 }
 
 func (ws *workflowsService) Complete(ctx context.Context, completeReq *CompleteWorkflowRequest) (*Workflow, error) {
-	pathStr := path.Join(workflowAPIPath(completeReq.Organization, completeReq.Database, completeReq.WorkflowNumber), "complete")
+	pathStr := joinPath(workflowAPIPath(completeReq.Organization, completeReq.Database, completeReq.WorkflowNumber), "complete")
 	req, err := ws.client.newRequest(http.MethodPatch, pathStr, nil)
 	if err != nil {
 		return nil, fmt.Errorf("error creating http request: %w", err)
@@ -380,7 +379,7 @@ func (ws *workflowsService) Complete(ctx context.Context, completeReq *CompleteW
 }
 
 func (ws *workflowsService) Retry(ctx context.Context, retryReq *RetryWorkflowRequest) (*Workflow, error) {
-	pathStr := path.Join(workflowAPIPath(retryReq.Organization, retryReq.Database, retryReq.WorkflowNumber), "retry")
+	pathStr := joinPath(workflowAPIPath(retryReq.Organization, retryReq.Database, retryReq.WorkflowNumber), "retry")
 	req, err := ws.client.newRequest(http.MethodPatch, pathStr, nil)
 	if err != nil {
 		return nil, fmt.Errorf("error creating http request: %w", err)
@@ -412,9 +411,9 @@ func (ws *workflowsService) Cancel(ctx context.Context, cancelReq *CancelWorkflo
 }
 
 func workflowsAPIPath(org, db string) string {
-	return path.Join(databasesAPIPath(org), db, "workflows")
+	return joinPath(databasesAPIPath(org), db, "workflows")
 }
 
 func workflowAPIPath(org, db string, number uint64) string {
-	return path.Join(workflowsAPIPath(org, db), fmt.Sprintf("%d", number))
+	return joinPath(workflowsAPIPath(org, db), fmt.Sprintf("%d", number))
 }

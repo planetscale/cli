@@ -4,7 +4,6 @@ import (
 	"context"
 	"fmt"
 	"net/http"
-	"path"
 	"time"
 )
 
@@ -232,7 +231,7 @@ func (s *nekiRoutersService) ListSizeSKUs(ctx context.Context, r *ListNekiRouter
 }
 
 func (s *nekiRoutersService) ListParameters(ctx context.Context, r *ListNekiRouterParametersRequest) ([]*NekiParameter, error) {
-	request, err := s.client.newRequest(http.MethodGet, path.Join(nekiRouterAPIPath(r.Organization, r.Database, r.Branch, r.Router), "parameters"), nil)
+	request, err := s.client.newRequest(http.MethodGet, joinPath(nekiRouterAPIPath(r.Organization, r.Database, r.Branch, r.Router), "parameters"), nil)
 	if err != nil {
 		return nil, fmt.Errorf("error creating request to list router parameters: %w", err)
 	}
@@ -280,21 +279,21 @@ func (s *nekiRoutersService) CancelChange(ctx context.Context, r *CancelNekiRout
 }
 
 func nekiRouterSizeSKUsAPIPath(org, database, branch string) string {
-	return path.Join(databaseBranchAPIPath(org, database, branch), "router-size-skus")
+	return joinPath(databaseBranchAPIPath(org, database, branch), "router-size-skus")
 }
 
 func nekiRoutersAPIPath(org, database, branch string) string {
-	return path.Join(databaseBranchAPIPath(org, database, branch), "routers")
+	return joinPath(databaseBranchAPIPath(org, database, branch), "routers")
 }
 
 func nekiRouterAPIPath(org, database, branch, router string) string {
-	return path.Join(nekiRoutersAPIPath(org, database, branch), router)
+	return joinPath(nekiRoutersAPIPath(org, database, branch), router)
 }
 
 func nekiRouterChangesAPIPath(org, database, branch, router string) string {
-	return path.Join(nekiRouterAPIPath(org, database, branch, router), "change-requests")
+	return joinPath(nekiRouterAPIPath(org, database, branch, router), "change-requests")
 }
 
 func nekiRouterChangeAPIPath(org, database, branch, router, change string) string {
-	return path.Join(nekiRouterChangesAPIPath(org, database, branch, router), change)
+	return joinPath(nekiRouterChangesAPIPath(org, database, branch, router), change)
 }
