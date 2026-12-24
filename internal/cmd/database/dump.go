@@ -105,6 +105,15 @@ func dump(ch *cmdutil.Helper, cmd *cobra.Command, flags *dumpFlags, args []strin
 		return fmt.Errorf("invalid output format: %s. Valid options are: sql, json, csv", flags.outputFormat)
 	}
 
+	var wheres map[string]string
+	if flags.tables != "" && flags.wheres != "" {
+		var err error
+		wheres, err = parseWheres(flags.tables, flags.wheres)
+		if err != nil {
+			return fmt.Errorf("invalid --wheres: %w", err)
+		}
+	}
+
 	client, err := ch.Client()
 	if err != nil {
 		return err
@@ -299,15 +308,7 @@ func dump(ch *cmdutil.Helper, cmd *cobra.Command, flags *dumpFlags, args []strin
 
 	if flags.tables != "" {
 		cfg.Table = flags.tables
-		if flags.wheres != "" {
-			m := make(map[string]string)
-			tables := strings.Split(flags.tables, ",")
-			wheres := strings.Split(flags.wheres, ",")
-			for i := range wheres {
-				m[tables[i]] = wheres[i]
-			}
-			cfg.Wheres = m
-		}
+		cfg.Wheres = wheres
 	}
 
 	if len(flags.columns) > 0 {
@@ -378,6 +379,51 @@ func getDatabaseName(name, addr string) (string, error) {
 	}
 
 	return "", fmt.Errorf("could not find a valid database name for this database: %v", dbs)
+}
+
+// parseWheres pairs the comma separated --wheres clauses with the tables in
+// --tables, in order.
+func parseWheres(tables, wheres string) (map[string]string, error) {
+	names := strings.Split(tables, ",")
+	clauses := splitClauses(wheres)
+	if len(clauses) > len(names) {
+		return nil, fmt.Errorf("got %d WHERE clauses for %d tables", len(clauses), len(names))
+	}
+
+	result := make(map[string]string, len(clauses))
+	for i, clause := range clauses {
+		result[names[i]] = clause
+	}
+	return result, nil
+}
+
+// splitClauses splits SQL WHERE clauses on commas, ignoring the commas inside
+// parentheses and quotes, such as the ones in "id IN (1,2)".
+func splitClauses(s string) []string {
+	var clauses []string
+	var quote byte
+	depth, start := 0, 0
+	for i := 0; i < len(s); i++ {
+		c := s[i]
+		switch {
+		case quote != 0:
+			if c == '\\' && quote != '`' {
+				i++
+			} else if c == quote {
+				quote = 0
+			}
+		case c == '\'' || c == '"' || c == '`':
+			quote = c
+		case c == '(':
+			depth++
+		case c == ')':
+			depth--
+		case c == ',' && depth == 0:
+			clauses = append(clauses, s[start:i])
+			start = i + 1
+		}
+	}
+	return append(clauses, s[start:])
 }
 
 // parseColumnIncludes parses --columns flags into a map of table name -> column names to include.

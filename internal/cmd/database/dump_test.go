@@ -1,6 +1,7 @@
 package database
 
 import (
+	"errors"
 	"testing"
 
 	qt "github.com/frankban/quicktest"
@@ -140,4 +141,37 @@ func TestShardUseCommand(t *testing.T) {
 	c.Assert(shardUseCommand("commerce", "-80", true, false), qt.Equals, "USE `commerce/-80@replica`;")
 	c.Assert(shardUseCommand("commerce", "-80", false, true), qt.Equals, "USE `commerce/-80@rdonly`;")
 	c.Assert(shardUseCommand("key`space", "sh`ard", false, false), qt.Equals, "USE `key``space/sh``ard`;")
+}
+
+func TestParseWheres(t *testing.T) {
+	c := qt.New(t)
+
+	got, err := parseWheres("users,orders", `id IN (1,2,3),state = 'a,b' AND note <> 'it\'s, (done'`)
+	c.Assert(err, qt.IsNil)
+	c.Assert(got, qt.DeepEquals, map[string]string{
+		"users":  "id IN (1,2,3)",
+		"orders": `state = 'a,b' AND note <> 'it\'s, (done'`,
+	})
+
+	got, err = parseWheres("users,orders", "COALESCE(a, 0) > 1")
+	c.Assert(err, qt.IsNil)
+	c.Assert(got, qt.DeepEquals, map[string]string{"users": "COALESCE(a, 0) > 1"})
+}
+
+func TestDump_MoreWheresThanTables(t *testing.T) {
+	c := qt.New(t)
+
+	format := printer.Human
+	ch := &cmdutil.Helper{
+		Printer: printer.NewPrinter(&format),
+		Config:  &config.Config{Organization: "planetscale"},
+		Client: func() (*ps.Client, error) {
+			return nil, errors.New("no client")
+		},
+	}
+
+	cmd := DumpCmd(ch)
+	cmd.SetArgs([]string{"db", "main", "--tables", "users", "--wheres", "id > 1,id < 9"})
+	err := cmd.Execute()
+	c.Assert(err, qt.ErrorMatches, "invalid --wheres: got 2 WHERE clauses for 1 tables")
 }
