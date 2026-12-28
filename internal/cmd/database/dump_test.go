@@ -144,18 +144,65 @@ func TestShardUseCommand(t *testing.T) {
 }
 
 func TestParseWheres(t *testing.T) {
-	c := qt.New(t)
+	tests := []struct {
+		name   string
+		wheres string
+		want   map[string]string
+		err    string
+	}{
+		{
+			name:   "commas in parentheses and quotes",
+			wheres: `id IN (1,2,3),state = 'a,b' AND note <> 'it\'s, (done'`,
+			want: map[string]string{
+				"users":  "id IN (1,2,3)",
+				"orders": `state = 'a,b' AND note <> 'it\'s, (done'`,
+			},
+		},
+		{
+			name:   "fewer clauses than tables",
+			wheres: "COALESCE(a, 0) > 1",
+			want:   map[string]string{"users": "COALESCE(a, 0) > 1"},
+		},
+		{
+			name:   "nested parentheses",
+			wheres: "(a IN (1,2) OR b IN (3,4)),c = 5",
+			want:   map[string]string{"users": "(a IN (1,2) OR b IN (3,4))", "orders": "c = 5"},
+		},
+		{
+			name:   "doubled quotes",
+			wheres: `a = 'it''s, )' AND b = "x"",y",c = 5`,
+			want:   map[string]string{"users": `a = 'it''s, )' AND b = "x"",y"`, "orders": "c = 5"},
+		},
+		{
+			name:   "escaped backslash before closing quote",
+			wheres: `path = 'C:\\',c = 5`,
+			want:   map[string]string{"users": `path = 'C:\\'`, "orders": "c = 5"},
+		},
+		{
+			name:   "backslash is literal in backticks",
+			wheres: "`a,\\` = 1,c = 5",
+			want:   map[string]string{"users": "`a,\\` = 1", "orders": "c = 5"},
+		},
+		{name: "extra closing parenthesis", wheres: "a = 1),b = 2", err: "unexpected closing parenthesis at position 6"},
+		{name: "unclosed parenthesis", wheres: "id IN (1,2,b = 2", err: "unclosed parenthesis"},
+		{name: "unclosed quote", wheres: "a = 'x,b = 2", err: "unclosed ' quote"},
+		{name: "trailing backslash in quote", wheres: `a = 'x\`, err: "unclosed ' quote"},
+		{name: "empty clause", wheres: " ,b = 2", err: "WHERE clause 1 is empty"},
+		{name: "trailing comma", wheres: "a = 1,", err: "WHERE clause 2 is empty"},
+	}
 
-	got, err := parseWheres("users,orders", `id IN (1,2,3),state = 'a,b' AND note <> 'it\'s, (done'`)
-	c.Assert(err, qt.IsNil)
-	c.Assert(got, qt.DeepEquals, map[string]string{
-		"users":  "id IN (1,2,3)",
-		"orders": `state = 'a,b' AND note <> 'it\'s, (done'`,
-	})
-
-	got, err = parseWheres("users,orders", "COALESCE(a, 0) > 1")
-	c.Assert(err, qt.IsNil)
-	c.Assert(got, qt.DeepEquals, map[string]string{"users": "COALESCE(a, 0) > 1"})
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			c := qt.New(t)
+			got, err := parseWheres("users,orders", tt.wheres)
+			if tt.err != "" {
+				c.Assert(err, qt.ErrorMatches, tt.err)
+				return
+			}
+			c.Assert(err, qt.IsNil)
+			c.Assert(got, qt.DeepEquals, tt.want)
+		})
+	}
 }
 
 func TestDump_MoreWheresThanTables(t *testing.T) {

@@ -67,7 +67,7 @@ func DumpCmd(ch *cmdutil.Helper) *cobra.Command {
 	cmd.PersistentFlags().StringVar(&f.tables, "tables", "",
 		"Comma separated string of tables to dump. By default all tables are dumped.")
 	cmd.PersistentFlags().StringVar(&f.wheres, "wheres", "",
-		"Comma separated string of WHERE clauses to filter the tables to dump. Only used when you specify tables to dump. Default is not to filter dumped tables.")
+		"Comma separated string of WHERE clauses to filter the tables to dump. Clauses are matched to --tables in order; commas inside parentheses or quotes do not separate clauses. Only used when you specify tables to dump. Default is not to filter dumped tables.")
 	cmd.PersistentFlags().StringVar(&f.output, "output", "",
 		"Output directory of the dump. By default the dump is saved to a folder in the current directory.")
 	cmd.PersistentFlags().IntVar(&f.threads, "threads", 16, "Number of concurrent threads to use to dump the database.")
@@ -385,21 +385,28 @@ func getDatabaseName(name, addr string) (string, error) {
 // --tables, in order.
 func parseWheres(tables, wheres string) (map[string]string, error) {
 	names := strings.Split(tables, ",")
-	clauses := splitClauses(wheres)
+	clauses, err := splitClauses(wheres)
+	if err != nil {
+		return nil, err
+	}
 	if len(clauses) > len(names) {
 		return nil, fmt.Errorf("got %d WHERE clauses for %d tables", len(clauses), len(names))
 	}
 
 	result := make(map[string]string, len(clauses))
 	for i, clause := range clauses {
+		if strings.TrimSpace(clause) == "" {
+			return nil, fmt.Errorf("WHERE clause %d is empty", i+1)
+		}
 		result[names[i]] = clause
 	}
 	return result, nil
 }
 
 // splitClauses splits SQL WHERE clauses on commas, ignoring the commas inside
-// parentheses and quotes, such as the ones in "id IN (1,2)".
-func splitClauses(s string) []string {
+// parentheses and quotes, such as the ones in "id IN (1,2)". Unbalanced
+// input is an error because the clause boundaries would be ambiguous.
+func splitClauses(s string) ([]string, error) {
 	var clauses []string
 	var quote byte
 	depth, start := 0, 0
@@ -417,13 +424,22 @@ func splitClauses(s string) []string {
 		case c == '(':
 			depth++
 		case c == ')':
+			if depth == 0 {
+				return nil, fmt.Errorf("unexpected closing parenthesis at position %d", i+1)
+			}
 			depth--
 		case c == ',' && depth == 0:
 			clauses = append(clauses, s[start:i])
 			start = i + 1
 		}
 	}
-	return append(clauses, s[start:])
+	if quote != 0 {
+		return nil, fmt.Errorf("unclosed %c quote", quote)
+	}
+	if depth > 0 {
+		return nil, fmt.Errorf("unclosed parenthesis")
+	}
+	return append(clauses, s[start:]), nil
 }
 
 // parseColumnIncludes parses --columns flags into a map of table name -> column names to include.
