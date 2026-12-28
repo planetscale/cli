@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/http"
-	"net/url"
 	"path"
 	"strconv"
 	"time"
@@ -81,7 +80,7 @@ func (r *UpdateBackupRequest) MarshalJSON() ([]byte, error) {
 
 type BackupsService interface {
 	Create(context.Context, *CreateBackupRequest) (*Backup, error)
-	List(context.Context, *ListBackupsRequest) ([]*Backup, error)
+	List(context.Context, *ListBackupsRequest, ...ListOption) ([]*Backup, error)
 	Get(context.Context, *GetBackupRequest) (*Backup, error)
 	Update(context.Context, *UpdateBackupRequest) (*Backup, error)
 	Delete(context.Context, *DeleteBackupRequest) error
@@ -147,8 +146,15 @@ func (d *backupsService) Update(ctx context.Context, updateReq *UpdateBackupRequ
 }
 
 // Returns all of the backups for a branch.
-func (d *backupsService) List(ctx context.Context, listReq *ListBackupsRequest) ([]*Backup, error) {
-	query := url.Values{}
+func (d *backupsService) List(ctx context.Context, listReq *ListBackupsRequest, opts ...ListOption) ([]*Backup, error) {
+	listOpts := defaultListOptions(WithPerPage(100))
+	for _, opt := range opts {
+		if err := opt(listOpts); err != nil {
+			return nil, err
+		}
+	}
+
+	query := *listOpts.URLValues
 	if listReq.To != "" {
 		query.Set("to", listReq.To)
 	}
@@ -156,12 +162,12 @@ func (d *backupsService) List(ctx context.Context, listReq *ListBackupsRequest) 
 		query.Set("state", listReq.State)
 	}
 
-	var opts []RequestOption
+	var reqOpts []RequestOption
 	if len(query) > 0 {
-		opts = append(opts, WithQueryParams(query))
+		reqOpts = append(reqOpts, WithQueryParams(query))
 	}
 
-	req, err := d.client.newRequest(http.MethodGet, backupsAPIPath(listReq.Organization, listReq.Database, listReq.Branch), nil, opts...)
+	req, err := d.client.newRequest(http.MethodGet, backupsAPIPath(listReq.Organization, listReq.Database, listReq.Branch), nil, reqOpts...)
 	if err != nil {
 		return nil, fmt.Errorf("error creating http request: %w", err)
 	}
