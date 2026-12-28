@@ -183,6 +183,32 @@ func TestParseWheres(t *testing.T) {
 			wheres: "`a,\\` = 1,c = 5",
 			want:   map[string]string{"users": "`a,\\` = 1", "orders": "c = 5"},
 		},
+		{
+			name:   "block comment with quotes, parens, and comma",
+			wheres: "/* don't (split, here */ a = 1,b = 2",
+			want:   map[string]string{"users": "/* don't (split, here */ a = 1", "orders": "b = 2"},
+		},
+		{
+			name:   "double-dash line comment",
+			wheres: "a = 1 -- don't (split, here\n,b = 2 --\ttrailing '(\n",
+			want:   map[string]string{"users": "a = 1 -- don't (split, here\n", "orders": "b = 2 --\ttrailing '(\n"},
+		},
+		{
+			name:   "double-dash at EOF and newline",
+			wheres: "a = 1 --\n,b = 2 --",
+			want:   map[string]string{"users": "a = 1 --\n", "orders": "b = 2 --"},
+		},
+		{
+			name:   "double-dash without whitespace is not a comment",
+			wheres: "a--b = 1,c = 2",
+			want:   map[string]string{"users": "a--b = 1", "orders": "c = 2"},
+		},
+		{
+			name:   "hash line comment",
+			wheres: "a = 1 # don't (split, here\n,b = 2 # trailing ')",
+			want:   map[string]string{"users": "a = 1 # don't (split, here\n", "orders": "b = 2 # trailing ')"},
+		},
+		{name: "unclosed block comment", wheres: "/* unclosed,b = 2", err: "unclosed block comment"},
 		{name: "extra closing parenthesis", wheres: "a = 1),b = 2", err: "unexpected closing parenthesis at position 6"},
 		{name: "unclosed parenthesis", wheres: "id IN (1,2,b = 2", err: "unclosed parenthesis"},
 		{name: "unclosed quote", wheres: "a = 'x,b = 2", err: "unclosed ' quote"},
