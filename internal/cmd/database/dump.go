@@ -406,9 +406,13 @@ func parseWheres(tables, wheres string) (map[string]string, error) {
 // splitClauses splits SQL WHERE clauses on commas, ignoring commas inside
 // parentheses, quotes, and SQL comments, such as the ones in "id IN (1,2)".
 // Unbalanced input is an error because the clause boundaries would be ambiguous.
+//
+// MySQL runs the body of /*! ... */ as SQL, so it is scanned like the rest of
+// the clause, but a comma in it never splits: that would cut the comment in two.
 func splitClauses(s string) ([]string, error) {
 	var clauses []string
 	var quote byte
+	inExecutable := false
 	depth, start := 0, 0
 	for i := 0; i < len(s); i++ {
 		c := s[i]
@@ -419,7 +423,13 @@ func splitClauses(s string) ([]string, error) {
 			} else if c == quote {
 				quote = 0
 			}
-		case c == '/' && i+1 < len(s) && s[i+1] == '*':
+		case strings.HasPrefix(s[i:], "/*!"):
+			inExecutable = true
+			i += 2
+		case inExecutable && strings.HasPrefix(s[i:], "*/"):
+			inExecutable = false
+			i++
+		case strings.HasPrefix(s[i:], "/*"):
 			end := strings.Index(s[i+2:], "*/")
 			if end < 0 {
 				return nil, fmt.Errorf("unclosed block comment")
@@ -446,13 +456,16 @@ func splitClauses(s string) ([]string, error) {
 				return nil, fmt.Errorf("unexpected closing parenthesis at position %d", i+1)
 			}
 			depth--
-		case c == ',' && depth == 0:
+		case c == ',' && depth == 0 && !inExecutable:
 			clauses = append(clauses, s[start:i])
 			start = i + 1
 		}
 	}
 	if quote != 0 {
 		return nil, fmt.Errorf("unclosed %c quote", quote)
+	}
+	if inExecutable {
+		return nil, fmt.Errorf("unclosed executable comment")
 	}
 	if depth > 0 {
 		return nil, fmt.Errorf("unclosed parenthesis")
