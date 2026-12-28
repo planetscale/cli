@@ -1064,7 +1064,7 @@ func TestBranch_CreateCmdWithRestorePoint(t *testing.T) {
 	res := &ps.PostgresBranch{Name: branch}
 
 	backupSvc := &mock.BackupsService{
-		ListFn: func(ctx context.Context, req *ps.ListBackupsRequest) ([]*ps.Backup, error) {
+		ListFn: func(ctx context.Context, req *ps.ListBackupsRequest, _ ...ps.ListOption) ([]*ps.Backup, error) {
 			c.Assert(req.Organization, qt.Equals, org)
 			c.Assert(req.Database, qt.Equals, db)
 			c.Assert(req.Branch, qt.Equals, parentBranch)
@@ -1179,7 +1179,7 @@ func TestBranch_CreateCmdWithRestoreAndRestorePoint(t *testing.T) {
 	}
 
 	backupSvc := &mock.BackupsService{
-		ListFn: func(ctx context.Context, req *ps.ListBackupsRequest) ([]*ps.Backup, error) {
+		ListFn: func(ctx context.Context, req *ps.ListBackupsRequest, _ ...ps.ListOption) ([]*ps.Backup, error) {
 			c.Fatal("List should not be called when --restore is provided with --restore-point")
 			return nil, nil
 		},
@@ -1235,7 +1235,7 @@ func TestBranch_CreateCmdWithRestoreAndRestorePointWithoutFrom(t *testing.T) {
 	}
 
 	backupSvc := &mock.BackupsService{
-		ListFn: func(ctx context.Context, req *ps.ListBackupsRequest) ([]*ps.Backup, error) {
+		ListFn: func(ctx context.Context, req *ps.ListBackupsRequest, _ ...ps.ListOption) ([]*ps.Backup, error) {
 			c.Fatal("List should not be called when --restore is provided with --restore-point")
 			return nil, nil
 		},
@@ -1507,7 +1507,7 @@ func TestBranch_CreateCmdNekiRestorePointWithSizes(t *testing.T) {
 	res := &ps.PostgresBranch{Name: branch}
 
 	backupSvc := &mock.BackupsService{
-		ListFn: func(ctx context.Context, req *ps.ListBackupsRequest) ([]*ps.Backup, error) {
+		ListFn: func(ctx context.Context, req *ps.ListBackupsRequest, _ ...ps.ListOption) ([]*ps.Backup, error) {
 			c.Assert(req.Organization, qt.Equals, org)
 			c.Assert(req.Database, qt.Equals, db)
 			c.Assert(req.Branch, qt.Equals, parentBranch)
