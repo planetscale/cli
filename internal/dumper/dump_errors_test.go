@@ -52,11 +52,12 @@ func (r *errCloseRows) Close() error {
 }
 
 type staticRows struct {
-	rows [][]sql.RawBytes
-	idx  int
+	columnTypes []string
+	rows        [][]sql.RawBytes
+	idx         int
 }
 
-func (r *staticRows) ColumnTypes() ([]string, error) { return nil, nil }
+func (r *staticRows) ColumnTypes() ([]string, error) { return r.columnTypes, nil }
 func (r *staticRows) Next() bool {
 	if r.idx >= len(r.rows) {
 		return false

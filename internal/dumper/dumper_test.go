@@ -2,9 +2,11 @@ package dumper
 
 import (
 	"context"
+	"database/sql"
 	"encoding/csv"
 	"encoding/json"
 	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -12,6 +14,7 @@ import (
 	querypb "vitess.io/vitess/go/vt/proto/query"
 
 	qt "github.com/frankban/quicktest"
+	"github.com/planetscale/cli/internal/cmdutil"
 )
 
 func testRow(name, extra string) []sqltypes.Value {
@@ -1382,6 +1385,45 @@ func TestDumperInvertMatch(t *testing.T) {
 
 	want_test2 := strings.Contains(string(dat_test2), `(1337)`)
 	c.Assert(want_test2, qt.IsTrue)
+}
+
+// The table ends on the row that reaches the chunk size, and that row does not
+// complete an INSERT statement.
+func TestDumperKeepsRowsAtChunkBoundary(t *testing.T) {
+	c := qt.New(t)
+
+	payload := strings.Repeat("x", 400*1024)
+	conn := &Connection{
+		client: &fakeConn{
+			fieldsRows: [][]sql.RawBytes{fakeFieldRow("id", ""), fakeFieldRow("name", "")},
+			streamRows: &staticRows{
+				columnTypes: []string{"INT", "VARCHAR"},
+				rows: [][]sql.RawBytes{
+					{sql.RawBytes("1"), sql.RawBytes(payload)},
+					{sql.RawBytes("2"), sql.RawBytes(payload)},
+					{sql.RawBytes("3"), sql.RawBytes(payload)},
+				},
+			},
+		},
+	}
+
+	cfg := NewDefaultConfig()
+	cfg.Outdir = c.TempDir()
+	cfg.ChunksizeInMB = 1
+	cfg.StmtSize = 2 * len(payload)
+
+	d := &Dumper{cfg: cfg, log: cmdutil.NewZapLogger(false)}
+	c.Assert(d.dumpTable(context.Background(), conn, "test", "t1"), qt.IsNil)
+
+	files, err := filepath.Glob(filepath.Join(cfg.Outdir, "*.sql"))
+	c.Assert(err, qt.IsNil)
+	c.Assert(files, qt.HasLen, 1)
+
+	dat, err := os.ReadFile(files[0])
+	c.Assert(err, qt.IsNil)
+	c.Assert(strings.ReplaceAll(string(dat), payload, "x"), qt.Equals,
+		"INSERT INTO `t1`(`id`,`name`) VALUES\n(1,\"x\"),\n(2,\"x\");\n"+
+			"INSERT INTO `t1`(`id`,`name`) VALUES\n(3,\"x\");\n")
 }
 
 func TestWriteFile(t *testing.T) {
