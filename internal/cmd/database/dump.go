@@ -67,7 +67,7 @@ func DumpCmd(ch *cmdutil.Helper) *cobra.Command {
 	cmd.PersistentFlags().StringVar(&f.tables, "tables", "",
 		"Comma separated string of tables to dump. By default all tables are dumped.")
 	cmd.PersistentFlags().StringVar(&f.wheres, "wheres", "",
-		"Comma separated string of WHERE clauses to filter the tables to dump. Only used when you specify tables to dump. Default is not to filter dumped tables.")
+		"Comma separated string of WHERE clauses to filter the tables to dump. Clauses are matched to --tables in order; commas inside parentheses or quotes do not separate clauses. Only used when you specify tables to dump. Default is not to filter dumped tables.")
 	cmd.PersistentFlags().StringVar(&f.output, "output", "",
 		"Output directory of the dump. By default the dump is saved to a folder in the current directory.")
 	cmd.PersistentFlags().IntVar(&f.threads, "threads", 16, "Number of concurrent threads to use to dump the database.")
@@ -103,6 +103,15 @@ func dump(ch *cmdutil.Helper, cmd *cobra.Command, flags *dumpFlags, args []strin
 	validFormats := map[string]bool{"sql": true, "json": true, "csv": true}
 	if !validFormats[flags.outputFormat] {
 		return fmt.Errorf("invalid output format: %s. Valid options are: sql, json, csv", flags.outputFormat)
+	}
+
+	var wheres map[string]string
+	if flags.tables != "" && flags.wheres != "" {
+		var err error
+		wheres, err = parseWheres(flags.tables, flags.wheres)
+		if err != nil {
+			return fmt.Errorf("invalid --wheres: %w", err)
+		}
 	}
 
 	client, err := ch.Client()
@@ -299,15 +308,7 @@ func dump(ch *cmdutil.Helper, cmd *cobra.Command, flags *dumpFlags, args []strin
 
 	if flags.tables != "" {
 		cfg.Table = flags.tables
-		if flags.wheres != "" {
-			m := make(map[string]string)
-			tables := strings.Split(flags.tables, ",")
-			wheres := strings.Split(flags.wheres, ",")
-			for i := range wheres {
-				m[tables[i]] = wheres[i]
-			}
-			cfg.Wheres = m
-		}
+		cfg.Wheres = wheres
 	}
 
 	if len(flags.columns) > 0 {
@@ -378,6 +379,98 @@ func getDatabaseName(name, addr string) (string, error) {
 	}
 
 	return "", fmt.Errorf("could not find a valid database name for this database: %v", dbs)
+}
+
+// parseWheres pairs the comma separated --wheres clauses with the tables in
+// --tables, in order.
+func parseWheres(tables, wheres string) (map[string]string, error) {
+	names := strings.Split(tables, ",")
+	clauses, err := splitClauses(wheres)
+	if err != nil {
+		return nil, err
+	}
+	if len(clauses) > len(names) {
+		return nil, fmt.Errorf("got %d WHERE clauses for %d tables", len(clauses), len(names))
+	}
+
+	result := make(map[string]string, len(clauses))
+	for i, clause := range clauses {
+		if strings.TrimSpace(clause) == "" {
+			return nil, fmt.Errorf("WHERE clause %d is empty", i+1)
+		}
+		result[names[i]] = clause
+	}
+	return result, nil
+}
+
+// splitClauses splits SQL WHERE clauses on commas, ignoring commas inside
+// parentheses, quotes, and SQL comments, such as the ones in "id IN (1,2)".
+// Unbalanced input is an error because the clause boundaries would be ambiguous.
+//
+// MySQL runs the body of /*! ... */ as SQL, so it is scanned like the rest of
+// the clause, but a comma in it never splits: that would cut the comment in two.
+func splitClauses(s string) ([]string, error) {
+	var clauses []string
+	var quote byte
+	inExecutable := false
+	depth, start := 0, 0
+	for i := 0; i < len(s); i++ {
+		c := s[i]
+		switch {
+		case quote != 0:
+			if c == '\\' && quote != '`' {
+				i++
+			} else if c == quote {
+				quote = 0
+			}
+		case strings.HasPrefix(s[i:], "/*!"):
+			inExecutable = true
+			i += 2
+		case inExecutable && strings.HasPrefix(s[i:], "*/"):
+			inExecutable = false
+			i++
+		case strings.HasPrefix(s[i:], "/*"):
+			end := strings.Index(s[i+2:], "*/")
+			if end < 0 {
+				return nil, fmt.Errorf("unclosed block comment")
+			}
+			i += 2 + end + 1
+		case c == '-' && i+1 < len(s) && s[i+1] == '-' && (i+2 == len(s) || s[i+2] == ' ' || s[i+2] == '\t' || s[i+2] == '\n' || s[i+2] == '\r'):
+			if nl := strings.IndexByte(s[i+2:], '\n'); nl >= 0 {
+				i += 2 + nl
+			} else {
+				i = len(s)
+			}
+		case c == '#':
+			if nl := strings.IndexByte(s[i+1:], '\n'); nl >= 0 {
+				i += 1 + nl
+			} else {
+				i = len(s)
+			}
+		case c == '\'' || c == '"' || c == '`':
+			quote = c
+		case c == '(':
+			depth++
+		case c == ')':
+			if depth == 0 {
+				return nil, fmt.Errorf("unexpected closing parenthesis at position %d", i+1)
+			}
+			depth--
+		case c == ',' && depth == 0 && !inExecutable:
+			clauses = append(clauses, s[start:i])
+			start = i + 1
+		}
+	}
+	if quote != 0 {
+		return nil, fmt.Errorf("unclosed %c quote", quote)
+	}
+	if inExecutable {
+		return nil, fmt.Errorf("unclosed executable comment")
+	}
+	if depth > 0 {
+		return nil, fmt.Errorf("unclosed parenthesis")
+	}
+	return append(clauses, s[start:]), nil
 }
 
 // parseColumnIncludes parses --columns flags into a map of table name -> column names to include.
