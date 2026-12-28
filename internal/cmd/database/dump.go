@@ -403,9 +403,9 @@ func parseWheres(tables, wheres string) (map[string]string, error) {
 	return result, nil
 }
 
-// splitClauses splits SQL WHERE clauses on commas, ignoring the commas inside
-// parentheses and quotes, such as the ones in "id IN (1,2)". Unbalanced
-// input is an error because the clause boundaries would be ambiguous.
+// splitClauses splits SQL WHERE clauses on commas, ignoring commas inside
+// parentheses, quotes, and SQL comments, such as the ones in "id IN (1,2)".
+// Unbalanced input is an error because the clause boundaries would be ambiguous.
 func splitClauses(s string) ([]string, error) {
 	var clauses []string
 	var quote byte
@@ -418,6 +418,24 @@ func splitClauses(s string) ([]string, error) {
 				i++
 			} else if c == quote {
 				quote = 0
+			}
+		case c == '/' && i+1 < len(s) && s[i+1] == '*':
+			end := strings.Index(s[i+2:], "*/")
+			if end < 0 {
+				return nil, fmt.Errorf("unclosed block comment")
+			}
+			i += 2 + end + 1
+		case c == '-' && i+1 < len(s) && s[i+1] == '-' && (i+2 == len(s) || s[i+2] == ' ' || s[i+2] == '\t' || s[i+2] == '\n' || s[i+2] == '\r'):
+			if nl := strings.IndexByte(s[i+2:], '\n'); nl >= 0 {
+				i += 2 + nl
+			} else {
+				i = len(s)
+			}
+		case c == '#':
+			if nl := strings.IndexByte(s[i+1:], '\n'); nl >= 0 {
+				i += 1 + nl
+			} else {
+				i = len(s)
 			}
 		case c == '\'' || c == '"' || c == '`':
 			quote = c
