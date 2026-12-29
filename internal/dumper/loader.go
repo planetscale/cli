@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"sync/atomic"
 	"time"
@@ -33,6 +34,11 @@ const (
 	tableSuffix  = ".sql"
 )
 
+// CSV and JSON writers use the same numbered chunk naming convention as SQL.
+var unsupportedDataFilename = regexp.MustCompile(`^.+\..+\.[0-9]{5,}\.(csv|json)$`)
+
+var errUnsupportedDataFormat = errors.New("unsupported dump data format")
+
 type Loader struct {
 	cfg *Config
 	log *zap.Logger
@@ -47,12 +53,6 @@ func NewLoader(cfg *Config) (*Loader, error) {
 
 // Run used to start the loader worker.
 func (l *Loader) Run(ctx context.Context) error {
-	pool, err := NewPool(l.log, l.cfg.Threads, l.cfg.Address, l.cfg.User, l.cfg.Password, l.cfg.SessionVars, "")
-	if err != nil {
-		return err
-	}
-	defer pool.Close()
-
 	if l.cfg.ShowDetails && l.cfg.AllowDifferentDestination {
 		l.cfg.Printer.Println("The allow different destination option is enabled for this restore.")
 		l.cfg.Printer.Printf("Files that do not begin with the provided database name of %s will still be processed without having to rename them first.\n", printer.BoldBlue(l.cfg.Database))
@@ -70,6 +70,12 @@ func (l *Loader) Run(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
+
+	pool, err := NewPool(l.log, l.cfg.Threads, l.cfg.Address, l.cfg.User, l.cfg.Password, l.cfg.SessionVars, "")
+	if err != nil {
+		return err
+	}
+	defer pool.Close()
 
 	// database.
 	conn := pool.Get()
@@ -213,6 +219,8 @@ func (l *Loader) loadFiles(dir string) (*Files, error) {
 				if l.cfg.ShowDetails {
 					l.cfg.Printer.Println("  |- View file: " + printer.BoldBlue(filepath.Base(path)))
 				}
+			case l.canRestoreData() && l.canIncludeTable(tbl) && unsupportedDataFilename.MatchString(filepath.Base(path)):
+				return fmt.Errorf("%w in %q: restore-dump supports SQL data only; use a SQL dump or --schema-only", errUnsupportedDataFormat, filepath.Base(path))
 			default:
 				if strings.HasSuffix(path, tableSuffix) {
 					if l.canIncludeTable(tbl) {
@@ -226,6 +234,9 @@ func (l *Loader) loadFiles(dir string) (*Files, error) {
 		}
 		return nil
 	}); err != nil {
+		if errors.Is(err, errUnsupportedDataFormat) {
+			return nil, err
+		}
 		return nil, fmt.Errorf("loader.file.walk.error:%+v", err)
 	}
 	return files, nil
