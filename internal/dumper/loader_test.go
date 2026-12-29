@@ -3,6 +3,7 @@ package dumper
 import (
 	"context"
 	"database/sql"
+	"fmt"
 	"os"
 	"path/filepath"
 	"testing"
@@ -456,7 +457,9 @@ func TestLoaderDumpDataFormats(t *testing.T) {
 			c.Assert(err, qt.IsNil)
 			err = loader.Run(context.Background())
 			if tt.wantError {
-				c.Check(err, qt.ErrorMatches, ".*unsupported dump data format.*")
+				c.Assert(err, qt.IsNotNil)
+				file := fmt.Sprintf("db.t.%05d.%s", tt.chunkNo, tt.formats[len(tt.formats)-1])
+				c.Check(err.Error(), qt.Equals, fmt.Sprintf("unsupported dump data format in %q: restore-dump supports SQL data only; use a SQL dump or --schema-only", file))
 				c.Check(mock.GetQueryCalledNum(createDB), qt.Equals, 0)
 			} else {
 				c.Check(err, qt.IsNil)
