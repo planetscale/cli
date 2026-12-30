@@ -29,7 +29,8 @@ func TestPostgresLockConflicts(t *testing.T) {
 		CREATE TEMP TABLE pg_locks (
 			pid int, locktype text, database oid, relation oid, page int,
 			tuple smallint, virtualxid text, transactionid xid, classid oid,
-			objid oid, objsubid smallint, mode text, granted bool
+			objid oid, objsubid smallint, mode text, granted bool,
+			waitstart timestamptz
 		);
 		CREATE TEMP TABLE pg_stat_activity (
 			pid int, state text, query_start timestamptz, query text
@@ -69,11 +70,11 @@ func TestPostgresLockConflicts(t *testing.T) {
 		c := qt.New(t)
 		_, err := tx.Exec("TRUNCATE pg_temp.pg_locks")
 		c.Assert(err, qt.IsNil)
-		for _, l := range locks {
+		for queuePosition, l := range locks {
 			_, err := tx.Exec(`
-				INSERT INTO pg_temp.pg_locks (pid, locktype, database, relation, mode, granted)
-				VALUES ($1, 'relation', 1, $2, $3, $4)
-			`, l.pid, l.relation, l.mode, l.granted)
+				INSERT INTO pg_temp.pg_locks (pid, locktype, database, relation, mode, granted, waitstart)
+				VALUES ($1, 'relation', 1, $2, $3, $4, CASE WHEN NOT $4 THEN to_timestamp($5) END)
+			`, l.pid, l.relation, l.mode, l.granted, queuePosition)
 			c.Assert(err, qt.IsNil)
 		}
 		rows, err := tx.Query(query)
@@ -118,8 +119,45 @@ func TestPostgresLockConflicts(t *testing.T) {
 		}, []blocker{{102, "RowExclusiveLock", 2}})
 	})
 
-	// Table 13.2 in PostgreSQL's explicit locking documentation, with
-	// requested modes as rows and granted modes in the same column order.
+	t.Run("migration queue", func(t *testing.T) {
+		run(t, []lock{
+			{101, 1, "AccessShareLock", true},
+			{102, 1, "AccessExclusiveLock", false},
+			{103, 1, "AccessShareLock", false},
+			{104, 1, "AccessShareLock", false},
+		}, []blocker{{101, "AccessShareLock", 3}})
+	})
+
+	t.Run("root is the holder when a queued session blocks another table", func(t *testing.T) {
+		run(t, []lock{
+			{101, 1, "AccessShareLock", true},
+			{102, 1, "AccessExclusiveLock", false},
+			{103, 2, "RowExclusiveLock", true},
+			{103, 1, "AccessShareLock", false},
+			{104, 2, "ShareLock", false},
+		}, []blocker{{101, "AccessShareLock", 3}})
+	})
+
+	t.Run("later request does not block earlier request", func(t *testing.T) {
+		run(t, []lock{
+			{101, 1, "AccessShareLock", true},
+			{102, 1, "ShareLock", true},
+			{103, 1, "RowExclusiveLock", false},
+			{104, 1, "AccessExclusiveLock", false},
+		}, []blocker{{102, "ShareLock", 2}, {101, "AccessShareLock", 1}})
+	})
+
+	t.Run("lock upgrade bypasses queued request", func(t *testing.T) {
+		run(t, []lock{
+			{101, 1, "AccessShareLock", true},
+			{102, 1, "ShareLock", true},
+			{103, 1, "AccessShareLock", true},
+			{104, 1, "AccessExclusiveLock", false},
+			{103, 1, "RowExclusiveLock", false},
+		}, []blocker{{102, "ShareLock", 2}, {101, "AccessShareLock", 1}})
+	})
+
+	// https://www.postgresql.org/docs/current/explicit-locking.html
 	modes := []string{
 		"AccessShareLock", "RowShareLock", "RowExclusiveLock",
 		"ShareUpdateExclusiveLock", "ShareLock", "ShareRowExclusiveLock",

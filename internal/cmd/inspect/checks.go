@@ -293,11 +293,10 @@ var checks = []check{
 			// Reports only the roots of blocking trees with a count of
 			// sessions stuck behind each. Built from pg_locks rather than
 			// pg_blocking_pids / now(): those are router-owned and cannot
-			// be forwarded when a Neki shard is pinned. Only count granted
-			// holders whose mode conflicts with the requested mode (PostgreSQL
-			// explicit locking, Table 13.2).
+			// be forwarded when a Neki shard is pinned.
+			// https://www.postgresql.org/docs/current/explicit-locking.html
 			SQL: `
-				WITH RECURSIVE lock_conflicts (requested_mode, granted_modes) AS (
+				WITH RECURSIVE lock_conflicts (requested_mode, conflicting_modes) AS (
 					VALUES
 						('AccessShareLock', ARRAY['AccessExclusiveLock']),
 						('RowShareLock', ARRAY['ExclusiveLock', 'AccessExclusiveLock']),
@@ -308,8 +307,8 @@ var checks = []check{
 						('ExclusiveLock', ARRAY['RowShareLock', 'RowExclusiveLock', 'ShareUpdateExclusiveLock', 'ShareLock', 'ShareRowExclusiveLock', 'ExclusiveLock', 'AccessExclusiveLock']),
 						('AccessExclusiveLock', ARRAY['AccessShareLock', 'RowShareLock', 'RowExclusiveLock', 'ShareUpdateExclusiveLock', 'ShareLock', 'ShareRowExclusiveLock', 'ExclusiveLock', 'AccessExclusiveLock'])
 				),
-				waiters AS (
-					SELECT waiting.pid AS blocked_pid, holding.pid AS blocking_pid
+				conflicting_locks AS (
+					SELECT waiting.pid AS blocked_pid, holding.pid AS blocking_pid, holding.granted
 					FROM pg_locks waiting
 					JOIN pg_locks holding
 						ON holding.locktype = waiting.locktype
@@ -324,9 +323,25 @@ var checks = []check{
 						AND holding.objsubid IS NOT DISTINCT FROM waiting.objsubid
 						AND holding.pid IS DISTINCT FROM waiting.pid
 					JOIN lock_conflicts conflicts ON conflicts.requested_mode = waiting.mode
-						AND holding.mode = ANY(conflicts.granted_modes)
+						AND holding.mode = ANY(conflicts.conflicting_modes)
 					WHERE NOT waiting.granted
-						AND holding.granted
+						AND (holding.granted OR holding.waitstart < waiting.waitstart)
+				),
+				lock_upgrades AS (
+					SELECT blocking_pid AS upgrading_pid, blocked_pid AS bypassed_pid
+					FROM conflicting_locks
+					WHERE granted
+				),
+				waiters AS (
+					SELECT blocked_pid, blocking_pid
+					FROM conflicting_locks
+					WHERE granted
+						OR NOT EXISTS (
+							SELECT 1
+							FROM lock_upgrades
+							WHERE upgrading_pid = blocked_pid
+								AND bypassed_pid = blocking_pid
+						)
 				),
 				locks AS MATERIALIZED (
 					SELECT * FROM pg_locks
@@ -355,7 +370,7 @@ var checks = []check{
 				LEFT JOIN pg_class wc ON wc.oid = wl.relation
 				LEFT JOIN lock_conflicts conflicts ON conflicts.requested_mode = wl.mode
 				LEFT JOIN locks hl ON hl.pid = a.pid AND hl.granted
-					AND hl.mode = ANY(conflicts.granted_modes)
+					AND hl.mode = ANY(conflicts.conflicting_modes)
 					AND hl.locktype = wl.locktype
 					AND hl.database      IS NOT DISTINCT FROM wl.database
 					AND hl.relation      IS NOT DISTINCT FROM wl.relation
