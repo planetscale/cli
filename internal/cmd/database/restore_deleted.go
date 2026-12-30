@@ -88,8 +88,9 @@ func RestoreDeletedCmd(ch *cmdutil.Helper) *cobra.Command {
 		Short: "Restore a recently deleted database",
 		Long: `Restore a recently deleted database from its latest backup.
 
-Only the default branch is restored. Credentials are not restored, so you
-need to create new ones afterwards. Find deleted databases and their IDs
+Only the default branch is restored. On Postgres, existing credentials and
+connection strings keep working. On Vitess, credentials are not restored, so
+you need to create new ones afterwards. Find deleted databases and their IDs
 with 'pscale database list --deleted'.`,
 		Args: cmdutil.ExactArgs("id-or-name"),
 		// Hidden until restoring deleted databases is generally available.
@@ -151,7 +152,11 @@ with 'pscale database list --deleted'.`,
 				return ch.Printer.PrintResource(toDatabase(db))
 			}
 
-			ch.Printer.Printf("Database %s is being restored. Create new credentials once it's ready.\n", printer.BoldBlue(db.Name))
+			credentials := "Create new credentials once it's ready."
+			if target.Kind == ps.DatabaseEnginePostgres {
+				credentials = "Your existing credentials will work once it's ready."
+			}
+			ch.Printer.Printf("Database %s is being restored. %s\n", printer.BoldBlue(db.Name), credentials)
 			ch.Printer.Printf("Check its progress with: pscale branch show %s %s --org %s\n", db.Name, target.DefaultBranch, org)
 			return nil
 		},
@@ -249,7 +254,12 @@ func printRestoreSummary(p *printer.Printer, db *ps.DeletedDatabase, newName str
 	p.Printf("Restore %s?\n", printer.BoldBlue(db.Name))
 	p.Printf("- We'll restore the %s branch from %s. Changes made after that backup are lost.\n", printer.Bold(db.DefaultBranch), backup)
 	p.Printf("- It comes back %sin %s with %s.\n", cluster, db.Region, name)
-	p.Println("- You'll need to create new credentials and update your connection strings.")
-	p.Println("- Other branches, credentials, backups, custom configuration, IP restrictions, webhooks and database members aren't restored.")
+	if db.Kind == ps.DatabaseEnginePostgres {
+		p.Println("- Your existing credentials and connection strings will keep working.")
+		p.Println("- Other branches, backups, custom configuration, IP restrictions, dedicated PgBouncers, dedicated read replicas, OIDC settings, webhooks and database members aren't restored.")
+	} else {
+		p.Println("- You'll need to create new credentials and update your connection strings.")
+		p.Println("- Other branches, credentials, backups, custom configuration, IP restrictions, webhooks and database members aren't restored.")
+	}
 	p.Println("- Billing resumes now and includes the time since deletion in this billing period.")
 }

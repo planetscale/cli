@@ -155,19 +155,29 @@ func TestDatabase_RestoreDeletedCmd(t *testing.T) {
 }
 
 func TestDatabase_RestoreDeletedCmdHuman(t *testing.T) {
-	c := qt.New(t)
 	setTestTTY(t, false)
-	api := &deletedAPI{pages: []string{deletedJSON("db1", "orders", "postgresql", restorableJSON)}}
+	tests := []struct{ kind, summary, excluded, success string }{
+		{"postgresql", "Your existing credentials and connection strings will keep working.", "Other branches, backups, custom configuration, IP restrictions, dedicated PgBouncers", "Your existing credentials will work once it's ready."},
+		{"mysql", "You'll need to create new credentials and update your connection strings.", "Other branches, credentials, backups", "Create new credentials once it's ready."},
+	}
+	for _, tt := range tests {
+		t.Run(tt.kind, func(t *testing.T) {
+			c := qt.New(t)
+			api := &deletedAPI{pages: []string{deletedJSON("db1", "orders", tt.kind, restorableJSON)}}
 
-	out, err := runAgainstAPI(t, RestoreDeletedCmd, printer.Human, api.handle, "orders")
-	c.Assert(err, qt.ErrorMatches, `cannot confirm restore of database "orders".*`)
-	c.Assert(out, qt.Contains, "We'll restore the main branch from the backup taken Dec 30, 2026 at 12:00 UTC.")
-	c.Assert(out, qt.Contains, "It comes back as a PS-10 cluster in us-east with its original name.")
-	c.Assert(out, qt.Contains, "Billing resumes now")
-	c.Assert(api.restored, qt.Equals, "")
+			out, err := runAgainstAPI(t, RestoreDeletedCmd, printer.Human, api.handle, "orders")
+			c.Assert(err, qt.ErrorMatches, `cannot confirm restore of database "orders".*`)
+			c.Assert(out, qt.Contains, "We'll restore the main branch from the backup taken Dec 30, 2026 at 12:00 UTC.")
+			c.Assert(out, qt.Contains, "It comes back as a PS-10 cluster in us-east with its original name.")
+			c.Assert(out, qt.Contains, tt.summary)
+			c.Assert(out, qt.Contains, tt.excluded)
+			c.Assert(out, qt.Contains, "Billing resumes now")
+			c.Assert(api.restored, qt.Equals, "")
 
-	out, err = runAgainstAPI(t, RestoreDeletedCmd, printer.Human, api.handle, "orders", "--force")
-	c.Assert(err, qt.IsNil)
-	c.Assert(out, qt.Contains, "Database restored is being restored. Create new credentials once it's ready.\n"+
-		"Check its progress with: pscale branch show restored main --org acme\n")
+			out, err = runAgainstAPI(t, RestoreDeletedCmd, printer.Human, api.handle, "orders", "--force")
+			c.Assert(err, qt.IsNil)
+			c.Assert(out, qt.Contains, "Database restored is being restored. "+tt.success+"\n"+
+				"Check its progress with: pscale branch show restored main --org acme\n")
+		})
+	}
 }
