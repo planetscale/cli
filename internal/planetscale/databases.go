@@ -135,6 +135,51 @@ type DatabasesService interface {
 	GetAggressiveCutover(context.Context, *AggressiveCutoverRequest) (*AggressiveCutover, error)
 	EnableAggressiveCutover(context.Context, *AggressiveCutoverRequest) (*AggressiveCutover, error)
 	DisableAggressiveCutover(context.Context, *AggressiveCutoverRequest) (*AggressiveCutover, error)
+	ListDeleted(context.Context, *ListDatabasesRequest, ...ListOption) (*DeletedDatabasePage, error)
+	RestoreDeleted(context.Context, *RestoreDeletedDatabaseRequest) (*Database, error)
+	GetDeletionPreview(context.Context, *GetDatabaseRequest) (*DatabaseDeletionPreview, error)
+}
+
+// DeletedDatabase is a recently deleted database that may be restorable.
+type DeletedDatabase struct {
+	ID                string         `json:"id"`
+	Name              string         `json:"name"`
+	Kind              DatabaseEngine `json:"kind"`
+	Region            string         `json:"region"`
+	DefaultBranch     string         `json:"default_branch"`
+	ClusterSize       *string        `json:"cluster_size"`
+	DeletedAt         time.Time      `json:"deleted_at"`
+	DeletedBy         *string        `json:"deleted_by"`
+	BackupCompletedAt *time.Time     `json:"backup_completed_at"`
+	RestorableUntil   *time.Time     `json:"restorable_until"`
+	Restorable        bool           `json:"restorable"`
+	UnavailableReason *string        `json:"unavailable_reason"`
+	NameTaken         bool           `json:"name_taken"`
+}
+
+// DeletedDatabasePage is one page of deleted databases, newest first.
+type DeletedDatabasePage struct {
+	Data     []*DeletedDatabase `json:"data"`
+	NextPage *int               `json:"next_page"`
+}
+
+// RestoreDeletedDatabaseRequest restores a deleted database by ID. Name is an
+// optional new name and is only supported for Postgres databases.
+type RestoreDeletedDatabaseRequest struct {
+	Organization string `json:"-"`
+	ID           string `json:"-"`
+	Name         string `json:"name,omitempty"`
+}
+
+// DatabaseDeletionPreview describes a database's recent traffic and whether
+// it could be restored if deleted now.
+type DatabaseDeletionPreview struct {
+	InUse              bool       `json:"in_use"`
+	WindowHours        int        `json:"window_hours"`
+	QueryCount         int64      `json:"query_count"`
+	EgressBytes        int64      `json:"egress_bytes"`
+	LastActivityAt     *time.Time `json:"last_activity_at"`
+	RestoreWindowHours int        `json:"restore_window_hours"`
 }
 
 // DatabaseDeletionRequest encapsulates the request for deleting a database from
@@ -364,6 +409,52 @@ func (ds *databasesService) doAggressiveCutover(ctx context.Context, method stri
 	}
 
 	return status, nil
+}
+
+func (ds *databasesService) ListDeleted(ctx context.Context, listReq *ListDatabasesRequest, opts ...ListOption) (*DeletedDatabasePage, error) {
+	listOpts := defaultListOptions(opts...)
+	req, err := ds.client.newRequest(http.MethodGet, deletedDatabasesAPIPath(listReq.Organization), nil, WithQueryParams(*listOpts.URLValues))
+	if err != nil {
+		return nil, fmt.Errorf("error creating request for list deleted databases: %w", err)
+	}
+
+	page := &DeletedDatabasePage{}
+	if err := ds.client.do(ctx, req, page); err != nil {
+		return nil, err
+	}
+	return page, nil
+}
+
+func (ds *databasesService) RestoreDeleted(ctx context.Context, restoreReq *RestoreDeletedDatabaseRequest) (*Database, error) {
+	pathStr := path.Join(deletedDatabasesAPIPath(restoreReq.Organization), restoreReq.ID, "restore")
+	req, err := ds.client.newRequest(http.MethodPost, pathStr, restoreReq)
+	if err != nil {
+		return nil, fmt.Errorf("error creating request for restore deleted database: %w", err)
+	}
+
+	db := &Database{}
+	if err := ds.client.do(ctx, req, db); err != nil {
+		return nil, err
+	}
+	return db, nil
+}
+
+func (ds *databasesService) GetDeletionPreview(ctx context.Context, getReq *GetDatabaseRequest) (*DatabaseDeletionPreview, error) {
+	pathStr := path.Join(databasesAPIPath(getReq.Organization), getReq.Database, "deletion-preview")
+	req, err := ds.client.newRequest(http.MethodGet, pathStr, nil)
+	if err != nil {
+		return nil, fmt.Errorf("error creating request for get database deletion preview: %w", err)
+	}
+
+	preview := &DatabaseDeletionPreview{}
+	if err := ds.client.do(ctx, req, preview); err != nil {
+		return nil, err
+	}
+	return preview, nil
+}
+
+func deletedDatabasesAPIPath(org string) string {
+	return path.Join("v1/organizations", org, "deleted-databases")
 }
 
 func databasesAPIPath(org string) string {

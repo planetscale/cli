@@ -39,6 +39,15 @@ type DatabaseService struct {
 
 	DisableAggressiveCutoverFn        func(context.Context, *ps.AggressiveCutoverRequest) (*ps.AggressiveCutover, error)
 	DisableAggressiveCutoverFnInvoked bool
+
+	ListDeletedFn        func(context.Context, *ps.ListDatabasesRequest, ...ps.ListOption) (*ps.DeletedDatabasePage, error)
+	ListDeletedFnInvoked bool
+
+	RestoreDeletedFn        func(context.Context, *ps.RestoreDeletedDatabaseRequest) (*ps.Database, error)
+	RestoreDeletedFnInvoked bool
+
+	GetDeletionPreviewFn        func(context.Context, *ps.GetDatabaseRequest) (*ps.DatabaseDeletionPreview, error)
+	GetDeletionPreviewFnInvoked bool
 }
 
 func (d *DatabaseService) Create(ctx context.Context, req *ps.CreateDatabaseRequest) (*ps.Database, error) {
@@ -94,4 +103,19 @@ func (d *DatabaseService) EnableAggressiveCutover(ctx context.Context, req *ps.A
 func (d *DatabaseService) DisableAggressiveCutover(ctx context.Context, req *ps.AggressiveCutoverRequest) (*ps.AggressiveCutover, error) {
 	d.DisableAggressiveCutoverFnInvoked = true
 	return d.DisableAggressiveCutoverFn(ctx, req)
+}
+
+func (d *DatabaseService) ListDeleted(ctx context.Context, req *ps.ListDatabasesRequest, opts ...ps.ListOption) (*ps.DeletedDatabasePage, error) {
+	d.ListDeletedFnInvoked = true
+	return d.ListDeletedFn(ctx, req, opts...)
+}
+
+func (d *DatabaseService) RestoreDeleted(ctx context.Context, req *ps.RestoreDeletedDatabaseRequest) (*ps.Database, error) {
+	d.RestoreDeletedFnInvoked = true
+	return d.RestoreDeletedFn(ctx, req)
+}
+
+func (d *DatabaseService) GetDeletionPreview(ctx context.Context, req *ps.GetDatabaseRequest) (*ps.DatabaseDeletionPreview, error) {
+	d.GetDeletionPreviewFnInvoked = true
+	return d.GetDeletionPreviewFn(ctx, req)
 }
