@@ -39,6 +39,12 @@ type DatabaseService struct {
 
 	DisableAggressiveCutoverFn        func(context.Context, *ps.AggressiveCutoverRequest) (*ps.AggressiveCutover, error)
 	DisableAggressiveCutoverFnInvoked bool
+
+	PreviewBranchTTLFn        func(context.Context, *ps.PreviewBranchTTLRequest) (*ps.BranchTTLPreview, error)
+	PreviewBranchTTLFnInvoked bool
+
+	ApplyBranchTTLFn        func(context.Context, *ps.ApplyBranchTTLRequest) (*ps.BranchTTLPreview, error)
+	ApplyBranchTTLFnInvoked bool
 }
 
 func (d *DatabaseService) Create(ctx context.Context, req *ps.CreateDatabaseRequest) (*ps.Database, error) {
@@ -94,4 +100,14 @@ func (d *DatabaseService) EnableAggressiveCutover(ctx context.Context, req *ps.A
 func (d *DatabaseService) DisableAggressiveCutover(ctx context.Context, req *ps.AggressiveCutoverRequest) (*ps.AggressiveCutover, error) {
 	d.DisableAggressiveCutoverFnInvoked = true
 	return d.DisableAggressiveCutoverFn(ctx, req)
+}
+
+func (d *DatabaseService) PreviewBranchTTL(ctx context.Context, req *ps.PreviewBranchTTLRequest) (*ps.BranchTTLPreview, error) {
+	d.PreviewBranchTTLFnInvoked = true
+	return d.PreviewBranchTTLFn(ctx, req)
+}
+
+func (d *DatabaseService) ApplyBranchTTL(ctx context.Context, req *ps.ApplyBranchTTLRequest) (*ps.BranchTTLPreview, error) {
+	d.ApplyBranchTTLFnInvoked = true
+	return d.ApplyBranchTTLFn(ctx, req)
 }

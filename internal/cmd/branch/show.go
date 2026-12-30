@@ -79,7 +79,11 @@ func ShowCmd(ch *cmdutil.Helper) *cobra.Command {
 
 				end()
 
-				return ch.Printer.PrintResource(ToDatabaseBranch(b))
+				if err := ch.Printer.PrintResource(ToDatabaseBranch(b)); err != nil {
+					return err
+				}
+				printBranchTTL(ch.Printer, b.TTL, b.ExpiryPausedReason)
+				return nil
 			} else {
 				b, err := client.PostgresBranches.Get(ctx, &planetscale.GetPostgresBranchRequest{
 					Organization: ch.Config.Organization,
@@ -99,7 +103,11 @@ func ShowCmd(ch *cmdutil.Helper) *cobra.Command {
 				}
 				end()
 
-				return ch.Printer.PrintResource(ToPostgresBranch(b))
+				if err := ch.Printer.PrintResource(ToPostgresBranch(b)); err != nil {
+					return err
+				}
+				printBranchTTL(ch.Printer, b.TTL, b.ExpiryPausedReason)
+				return nil
 			}
 		},
 	}

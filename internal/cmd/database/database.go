@@ -178,6 +178,14 @@ func printDatabaseHuman(p *printer.Printer, db *Database) {
 		p.Printf("%-32s %s\n", "Migration Table Name", emptyAsDash(db.MigrationTableName))
 	}
 
+	if db.orig.BranchTTLEnabled || db.orig.DefaultBranchTTL != 0 {
+		ttl := "never"
+		if db.orig.DefaultBranchTTL != 0 {
+			ttl = cmdutil.FormatBranchTTL(db.orig.DefaultBranchTTL)
+		}
+		p.Printf("%-32s %s\n", "Default Branch TTL", ttl)
+	}
+
 	if db.orig.EncryptionKeyID != "" {
 		p.Printf("%-32s %s\n", "Encryption Key", db.orig.EncryptionKeyID)
 	}

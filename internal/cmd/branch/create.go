@@ -30,6 +30,7 @@ func CreateCmd(ch *cmdutil.Helper) *cobra.Command {
 		storageThroughput int64
 		configProfiles    []string
 		routers           []string
+		ttl               string
 	}
 
 	cmd := &cobra.Command{
@@ -86,6 +87,14 @@ func CreateCmd(ch *cmdutil.Helper) *cobra.Command {
 			}
 			if (cmd.Flags().Changed("storage-iops") || cmd.Flags().Changed("storage-throughput")) && flags.backupID == "" && flags.restorePoint == "" {
 				return fmt.Errorf("--storage-iops and --storage-throughput can only be used with a PostgreSQL backup restore or point-in-time recovery")
+			}
+
+			var ttl *ps.BranchTTL
+			if cmd.Flags().Changed("ttl") {
+				var err error
+				if ttl, err = cmdutil.ParseBranchTTL("ttl", flags.ttl); err != nil {
+					return err
+				}
 			}
 
 			client, err := ch.Client()
@@ -162,6 +171,7 @@ func CreateCmd(ch *cmdutil.Helper) *cobra.Command {
 					ClusterSize:  clusterSize,
 					ParentBranch: flags.parentBranch,
 					BackupID:     flags.backupID,
+					TTL:          ttl,
 				}
 
 				if flags.dataBranching {
@@ -206,7 +216,9 @@ func CreateCmd(ch *cmdutil.Helper) *cobra.Command {
 					end()
 				}
 				if ch.Printer.Format() == printer.Human {
-					ch.Printer.Printf("Branch %s was successfully created.\n\nView this branch in the browser: %s\n", printer.BoldBlue(dbBranch.Name), printer.BoldBlue(dbBranch.HtmlURL))
+					ch.Printer.Printf("Branch %s was successfully created.\n", printer.BoldBlue(dbBranch.Name))
+					printBranchTTL(ch.Printer, dbBranch.TTL, dbBranch.ExpiryPausedReason)
+					ch.Printer.Printf("\nView this branch in the browser: %s\n", printer.BoldBlue(dbBranch.HtmlURL))
 					return nil
 				}
 
@@ -234,6 +246,7 @@ func CreateCmd(ch *cmdutil.Helper) *cobra.Command {
 					ClusterName:  clusterSize,
 					ParentBranch: flags.parentBranch,
 					BackupID:     flags.backupID,
+					TTL:          ttl,
 					RestorePoint: flags.restorePoint,
 					MajorVersion: flags.majorVersion,
 					MinorVersion: flags.minorVersion,
@@ -303,6 +316,7 @@ func CreateCmd(ch *cmdutil.Helper) *cobra.Command {
 				}
 				if ch.Printer.Format() == printer.Human {
 					ch.Printer.Printf("Branch %s was successfully created in %s.\n", printer.BoldBlue(dbBranch.Name), printer.BoldBlue(source))
+					printBranchTTL(ch.Printer, dbBranch.TTL, dbBranch.ExpiryPausedReason)
 					return nil
 				}
 
@@ -327,6 +341,8 @@ func CreateCmd(ch *cmdutil.Helper) *cobra.Command {
 	cmd.Flags().Int64Var(&flags.storageThroughput, "storage-throughput", 0, "Storage throughput in MiB/s for a PostgreSQL restore. Requires --restore or --restore-point.")
 	cmd.Flags().StringArrayVar(&flags.configProfiles, "config-profile", nil, cmdutil.ConfigProfileSizeFlagHelp)
 	cmd.Flags().StringArrayVar(&flags.routers, "router", nil, cmdutil.RouterSizeFlagHelp)
+	cmd.Flags().StringVar(&flags.ttl, "ttl", "", branchTTLFlagHelp+". Omit to inherit the database default.")
+	_ = cmd.Flags().MarkHidden("ttl")
 
 	cmd.MarkFlagsMutuallyExclusive("restore", "seed-data")
 	cmd.MarkFlagsMutuallyExclusive("restore-point", "seed-data")

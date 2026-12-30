@@ -69,20 +69,21 @@ type DeleteDatabaseRequest struct {
 // UpdateDatabaseSettingsRequest encapsulates the request for updating
 // database settings.
 type UpdateDatabaseSettingsRequest struct {
-	Organization                      string  `json:"-"`
-	Database                          string  `json:"-"`
-	NewName                           *string `json:"new_name,omitempty"`
-	AutomaticMigrations               *bool   `json:"automatic_migrations,omitempty"`
-	MigrationFramework                *string `json:"migration_framework,omitempty"`
-	MigrationTableName                *string `json:"migration_table_name,omitempty"`
-	RequireApprovalForDeploy          *bool   `json:"require_approval_for_deploy,omitempty"`
-	RestrictBranchRegion              *bool   `json:"restrict_branch_region,omitempty"`
-	AllowDataBranching                *bool   `json:"allow_data_branching,omitempty"`
-	AllowForeignKeyConstraints        *bool   `json:"allow_foreign_key_constraints,omitempty"`
-	InsightsRawQueries                *bool   `json:"insights_raw_queries,omitempty"`
-	ProductionBranchWebConsole        *bool   `json:"production_branch_web_console,omitempty"`
-	MultipleAdminsRequiredForDeletion *bool   `json:"multiple_admins_required_for_deletion,omitempty"`
-	DefaultBranch                     *string `json:"default_branch,omitempty"`
+	Organization                      string     `json:"-"`
+	Database                          string     `json:"-"`
+	NewName                           *string    `json:"new_name,omitempty"`
+	AutomaticMigrations               *bool      `json:"automatic_migrations,omitempty"`
+	MigrationFramework                *string    `json:"migration_framework,omitempty"`
+	MigrationTableName                *string    `json:"migration_table_name,omitempty"`
+	RequireApprovalForDeploy          *bool      `json:"require_approval_for_deploy,omitempty"`
+	RestrictBranchRegion              *bool      `json:"restrict_branch_region,omitempty"`
+	AllowDataBranching                *bool      `json:"allow_data_branching,omitempty"`
+	AllowForeignKeyConstraints        *bool      `json:"allow_foreign_key_constraints,omitempty"`
+	InsightsRawQueries                *bool      `json:"insights_raw_queries,omitempty"`
+	ProductionBranchWebConsole        *bool      `json:"production_branch_web_console,omitempty"`
+	MultipleAdminsRequiredForDeletion *bool      `json:"multiple_admins_required_for_deletion,omitempty"`
+	DefaultBranch                     *string    `json:"default_branch,omitempty"`
+	DefaultBranchTTL                  *BranchTTL `json:"default_branch_ttl,omitempty"`
 }
 
 // GetDatabaseThrottlerRequest gets the database-level Vitess migration throttler.
@@ -135,6 +136,8 @@ type DatabasesService interface {
 	GetAggressiveCutover(context.Context, *AggressiveCutoverRequest) (*AggressiveCutover, error)
 	EnableAggressiveCutover(context.Context, *AggressiveCutoverRequest) (*AggressiveCutover, error)
 	DisableAggressiveCutover(context.Context, *AggressiveCutoverRequest) (*AggressiveCutover, error)
+	PreviewBranchTTL(context.Context, *PreviewBranchTTLRequest) (*BranchTTLPreview, error)
+	ApplyBranchTTL(context.Context, *ApplyBranchTTLRequest) (*BranchTTLPreview, error)
 }
 
 // DatabaseDeletionRequest encapsulates the request for deleting a database from
@@ -177,6 +180,8 @@ type Database struct {
 	MigrationTableName                *string        `json:"migration_table_name"`
 	MigrationFramework                *string        `json:"migration_framework"`
 	EncryptionKeyID                   string         `json:"encryption_key_id,omitempty"`
+	BranchTTLEnabled                  bool           `json:"branch_ttl_enabled,omitempty"`
+	DefaultBranchTTL                  int            `json:"default_branch_ttl,omitempty"`
 	CreatedAt                         time.Time      `json:"created_at"`
 	UpdatedAt                         time.Time      `json:"updated_at"`
 }
