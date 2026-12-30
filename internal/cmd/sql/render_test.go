@@ -214,3 +214,26 @@ func TestSQLCmdHasVerticalFlag(t *testing.T) {
 		t.Fatal("expected --vertical flag on sql subcommand")
 	}
 }
+
+func TestRenderSanitizesEscapeSequences(t *testing.T) {
+	columns := []string{"n\x1b[2Jame"}
+	rows := []map[string]any{{"n\x1b[2Jame": "a\x1b]52;c;YWJj\x07b"}}
+
+	var b bytes.Buffer
+	renderTable(&b, columns, rows)
+	renderVertical(&b, columns, rows)
+
+	want := strings.Join([]string{
+		"+--------------+",
+		"| n[2Jame      |",
+		"+--------------+",
+		"| a]52;c;YWJjb |",
+		"+--------------+",
+		"*************************** 1. row ***************************",
+		"n[2Jame: a]52;c;YWJjb",
+		"",
+	}, "\n")
+	if b.String() != want {
+		t.Fatalf("render output:\n%q\nwant:\n%q", b.String(), want)
+	}
+}

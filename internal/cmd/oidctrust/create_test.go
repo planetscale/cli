@@ -55,7 +55,8 @@ func TestOIDCTrust_CreateCmd(t *testing.T) {
 			c.Assert(req, qt.DeepEquals, &ps.CreateOIDCTrustRequest{
 				Organization:  "planetscale",
 				DisplayName:   "CI",
-				Provider:      "github",
+				Provider:      "aws",
+				IssuerURL:     "https://123456789012.tokens.sts.global.api.aws",
 				MaxTTLSeconds: 3600,
 				Conditions: []ps.OIDCTrustConditionInput{
 					{Claim: "repository", Value: "acme/app"},
@@ -83,7 +84,9 @@ func TestOIDCTrust_CreateCmd(t *testing.T) {
 
 	cmd := CreateCmd(ch)
 	cmd.SetArgs([]string{
-		"--name", "CI", "--provider", "github", "--max-ttl", "3600",
+		"--name", "CI", "--provider", "aws",
+		"--issuer-url", "https://123456789012.tokens.sts.global.api.aws",
+		"--max-ttl", "3600",
 		"--condition", "repository=acme/app", "--condition", "ref=refs/heads/main",
 		"--org-access", "create_databases",
 		"--database-access", "mydb:connect_branch",

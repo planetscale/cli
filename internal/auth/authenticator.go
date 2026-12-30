@@ -12,6 +12,7 @@ import (
 
 	"github.com/benbjohnson/clock"
 	"github.com/hashicorp/go-cleanhttp"
+	"github.com/planetscale/cli/internal/dpop"
 )
 
 const (
@@ -29,7 +30,7 @@ const (
 // Authenticator is the interface for authentication via device oauth
 type Authenticator interface {
 	VerifyDevice(ctx context.Context) (*DeviceVerification, error)
-	GetAccessTokenForDevice(ctx context.Context, v DeviceVerification) (string, error)
+	GetAccessTokenForDevice(ctx context.Context, v DeviceVerification) (*OAuthTokenResponse, error)
 	RevokeToken(ctx context.Context, token string) error
 }
 
@@ -54,6 +55,14 @@ func SetBaseURL(baseURL string) AuthenticatorOption {
 func WithMockClock(mock *clock.Mock) AuthenticatorOption {
 	return func(d *DeviceAuthenticator) error {
 		d.Clock = mock
+		return nil
+	}
+}
+
+// WithDPoPKey signs token requests with a DPoP proof made by key.
+func WithDPoPKey(key *dpop.Key) AuthenticatorOption {
+	return func(d *DeviceAuthenticator) error {
+		d.DPoPKey = key
 		return nil
 	}
 }
@@ -104,6 +113,7 @@ type DeviceAuthenticator struct {
 	Clock        clock.Clock
 	ClientID     string
 	ClientSecret string
+	DPoPKey      *dpop.Key
 }
 
 // New returns an instance of the DeviceAuthenticator
@@ -184,7 +194,7 @@ func (d *DeviceAuthenticator) VerifyDevice(ctx context.Context) (*DeviceVerifica
 
 // GetAccessTokenForDevice uses the device verification response to fetch an
 // access token.
-func (d *DeviceAuthenticator) GetAccessTokenForDevice(ctx context.Context, v DeviceVerification) (string, error) {
+func (d *DeviceAuthenticator) GetAccessTokenForDevice(ctx context.Context, v DeviceVerification) (*OAuthTokenResponse, error) {
 	for {
 		// This loop begins right after we open the user's browser to send an
 		// authentication code. We don't request a token immediately because the
@@ -192,7 +202,7 @@ func (d *DeviceAuthenticator) GetAccessTokenForDevice(ctx context.Context, v Dev
 		// token anyway.
 		select {
 		case <-ctx.Done():
-			return "", ctx.Err()
+			return nil, ctx.Err()
 		case <-time.After(v.CheckInterval):
 			// Ready to check again.
 		}
@@ -200,15 +210,15 @@ func (d *DeviceAuthenticator) GetAccessTokenForDevice(ctx context.Context, v Dev
 		token, err := d.requestToken(ctx, v.DeviceCode, d.ClientID)
 		if err != nil {
 			// Fatal error.
-			return "", err
+			return nil, err
 		}
-		if token != "" {
+		if token != nil {
 			// Successful authentication.
 			return token, nil
 		}
 
-		if token == "" && d.Clock.Now().After(v.ExpiresAt) {
-			return "", errors.New("authentication timed out")
+		if d.Clock.Now().After(v.ExpiresAt) {
+			return nil, errors.New("authentication timed out")
 		}
 	}
 }
@@ -220,42 +230,74 @@ type OAuthTokenResponse struct {
 	RefreshToken string `json:"refresh_token"`
 	IDToken      string `json:"id_token"`
 	ExpiresIn    int    `json:"expires_in"`
+	TokenType    string `json:"token_type"`
 }
 
-func (d *DeviceAuthenticator) requestToken(ctx context.Context, deviceCode string, clientID string) (string, error) {
+// requestToken returns nil, nil while the authorization is still pending.
+func (d *DeviceAuthenticator) requestToken(ctx context.Context, deviceCode string, clientID string) (*OAuthTokenResponse, error) {
 	req, err := d.newFormRequest(ctx, "oauth/token", url.Values{
 		"grant_type":  []string{"urn:ietf:params:oauth:grant-type:device_code"},
 		"device_code": []string{deviceCode},
 		"client_id":   []string{clientID},
 	})
 	if err != nil {
-		return "", fmt.Errorf("error creating request: %w", err)
+		return nil, fmt.Errorf("error creating request: %w", err)
+	}
+	client := d.client
+	if d.DPoPKey != nil {
+		// Sign in the transport so each redirect hop gets a proof for its own URL.
+		c := *d.client
+		c.Transport = &dpopProofTransport{rt: c.Transport, key: d.DPoPKey}
+		client = &c
 	}
 
-	res, err := d.client.Do(req)
+	res, err := client.Do(req)
 	if err != nil {
-		return "", fmt.Errorf("error performing http request: %w", err)
+		return nil, fmt.Errorf("error performing http request: %w", err)
 	}
 	defer res.Body.Close()
 
 	isRetryable, err := checkErrorResponse(res)
 	if err != nil {
-		return "", err
+		return nil, err
 	}
 
 	// Bail early so the token fetching is retried.
 	if isRetryable {
-		return "", nil
+		return nil, nil
 	}
 
 	tokenRes := &OAuthTokenResponse{}
 
 	err = json.NewDecoder(res.Body).Decode(tokenRes)
 	if err != nil {
-		return "", fmt.Errorf("error decoding token response: %w", err)
+		return nil, fmt.Errorf("error decoding token response: %w", err)
+	}
+	if tokenRes.AccessToken == "" {
+		return nil, errors.New("token response did not include an access token")
 	}
 
-	return tokenRes.AccessToken, nil
+	return tokenRes, nil
+}
+
+// dpopProofTransport adds a DPoP proof for the request's method and URL.
+type dpopProofTransport struct {
+	rt  http.RoundTripper
+	key *dpop.Key
+}
+
+func (t *dpopProofTransport) RoundTrip(req *http.Request) (*http.Response, error) {
+	proof, err := t.key.Proof(req.Method, req.URL.String(), "")
+	if err != nil {
+		return nil, fmt.Errorf("error creating DPoP proof: %w", err)
+	}
+	req = req.Clone(req.Context())
+	req.Header.Set("DPoP", proof)
+	rt := t.rt
+	if rt == nil {
+		rt = http.DefaultTransport
+	}
+	return rt.RoundTrip(req)
 }
 
 // RevokeToken revokes an access token.

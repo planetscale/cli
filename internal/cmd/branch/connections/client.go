@@ -157,6 +157,7 @@ func newConnectionsClient(ch *cmdutil.Helper, database, branch string, target Co
 		Keyspace:       target.Keyspace,
 		Shard:          target.Shard,
 		AccessToken:    ch.Config.AccessToken,
+		DPoPKey:        ch.Config.DPoPKey,
 		ServiceTokenID: ch.Config.ServiceTokenID,
 		ServiceToken:   ch.Config.ServiceToken,
 	})

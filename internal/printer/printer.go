@@ -95,17 +95,17 @@ func NewPrinter(format *Format) *Printer {
 
 // Printf is a convenience method to Printf to the defined output.
 func (p *Printer) Printf(format string, i ...interface{}) {
-	fmt.Fprintf(p.out(), format, i...)
+	fmt.Fprintf(p.out(), format, sanitizeArgs(i)...)
 }
 
 // Println is a convenience method to Println to the defined output.
 func (p *Printer) Println(i ...interface{}) {
-	fmt.Fprintln(p.out(), i...)
+	fmt.Fprintln(p.out(), sanitizeArgs(i)...)
 }
 
 // Print is a convenience method to Print to the defined output.
 func (p *Printer) Print(i ...interface{}) {
-	fmt.Fprint(p.out(), i...)
+	fmt.Fprint(p.out(), sanitizeArgs(i)...)
 }
 
 // out defines the output to write human readable text. If format is not set to
@@ -219,7 +219,7 @@ func (p *Printer) PrintResource(v interface{}) error {
 	case Human:
 		var b strings.Builder
 		tableprinter.Print(&b, tableValue(v))
-		fmt.Fprintln(out, b.String())
+		fmt.Fprintln(out, SanitizeMultilineDisplayText(b.String()))
 		return nil
 	case JSON:
 		return p.PrintJSON(v)
@@ -473,38 +473,38 @@ func Emoji(emoji string) string {
 // BoldBlue returns a string formatted with blue and bold.
 func BoldBlue(msg interface{}) string {
 	// the 'color' package already handles IsTTY gracefully
-	return color.New(color.FgBlue).Add(color.Bold).Sprint(msg)
+	return color.New(color.FgBlue).Add(color.Bold).Sprint(SanitizeMultilineDisplayText(fmt.Sprint(msg)))
 }
 
 // BoldRed returns a string formatted with red and bold.
 func BoldRed(msg interface{}) string {
-	return color.New(color.FgRed).Add(color.Bold).Sprint(msg)
+	return color.New(color.FgRed).Add(color.Bold).Sprint(SanitizeMultilineDisplayText(fmt.Sprint(msg)))
 }
 
 // BoldGreen returns a string formatted with green and bold.
 func BoldGreen(msg interface{}) string {
-	return color.New(color.FgGreen).Add(color.Bold).Sprint(msg)
+	return color.New(color.FgGreen).Add(color.Bold).Sprint(SanitizeMultilineDisplayText(fmt.Sprint(msg)))
 }
 
 // BoldBlack returns a string formatted with Black and bold.
 func BoldBlack(msg interface{}) string {
-	return color.New(color.FgBlack).Add(color.Bold).Sprint(msg)
+	return color.New(color.FgBlack).Add(color.Bold).Sprint(SanitizeMultilineDisplayText(fmt.Sprint(msg)))
 }
 
 // BoldYellow returns a string formatted with yellow and bold.
 func BoldYellow(msg interface{}) string {
-	return color.New(color.FgYellow).Add(color.Bold).Sprint(msg)
+	return color.New(color.FgYellow).Add(color.Bold).Sprint(SanitizeMultilineDisplayText(fmt.Sprint(msg)))
 }
 
 // Red returns a string formatted with red and bold.
 func Red(msg interface{}) string {
-	return color.New(color.FgRed).Sprint(msg)
+	return color.New(color.FgRed).Sprint(SanitizeMultilineDisplayText(fmt.Sprint(msg)))
 }
 
 // Bold returns a string formatted with bold.
 func Bold(msg interface{}) string {
 	// the 'color' package already handles IsTTY gracefully
-	return color.New(color.Bold).Sprint(msg)
+	return color.New(color.Bold).Sprint(SanitizeMultilineDisplayText(fmt.Sprint(msg)))
 }
 
 // Number returns a formatted number with the # prefix

@@ -21,6 +21,7 @@ type OrganizationSSOService interface {
 	GetDomain(context.Context, *OrganizationSSODomainRequest) (*OrganizationDomain, error)
 	VerifyDomain(context.Context, *OrganizationSSORequest) (*SSOPortal, error)
 	DeleteDomain(context.Context, *OrganizationSSODomainRequest) error
+	ListChanges(context.Context, *ListOrganizationSSOChangesRequest, ...ListOption) ([]*SSOChange, error)
 }
 
 // OrganizationSSO is the SSO status for an organization.
@@ -59,6 +60,51 @@ type OrganizationSSORequest struct {
 type OrganizationSSODomainRequest struct {
 	Organization string
 	DomainID     string
+}
+
+type ListOrganizationSSOChangesRequest struct {
+	Organization     string
+	UserID           string
+	Kind             string
+	ExcludeNoChanges bool
+}
+
+// SSOChange is a role or team change made by SSO sign-in or directory sync.
+type SSOChange struct {
+	Type                 string         `json:"type"`
+	ID                   string         `json:"id"`
+	Kind                 string         `json:"kind"`
+	Source               string         `json:"source"`
+	IdentityProvider     *string        `json:"identity_provider"`
+	Outcome              string         `json:"outcome"`
+	PreviousRole         *string        `json:"previous_role"`
+	PreviousRoleName     *string        `json:"previous_role_name"`
+	ResultingRole        *string        `json:"resulting_role"`
+	ResultingRoleName    *string        `json:"resulting_role_name"`
+	RoleAttributeKey     *string        `json:"role_attribute_key"`
+	RoleAttributeValue   *string        `json:"role_attribute_value"`
+	RoleAttributeMissing bool           `json:"role_attribute_missing"`
+	IDPGroups            []string       `json:"idp_groups"`
+	Team                 *SSOChangeTeam `json:"team"`
+	User                 SSOChangeUser  `json:"user"`
+	ActorDisplayName     string         `json:"actor_display_name"`
+	NoChanges            bool           `json:"no_changes"`
+	Reason               string         `json:"reason"`
+	ReasonDetail         *string        `json:"reason_detail"`
+	CreatedAt            time.Time      `json:"created_at"`
+}
+
+type SSOChangeTeam struct {
+	ID   string `json:"id"`
+	Name string `json:"name"`
+	Slug string `json:"slug"`
+}
+
+type SSOChangeUser struct {
+	ID          string `json:"id"`
+	DisplayName string `json:"display_name"`
+	Email       string `json:"email"`
+	AvatarURL   string `json:"avatar_url"`
 }
 
 type organizationSSOService struct {
@@ -131,6 +177,30 @@ func (s *organizationSSOService) DeleteDomain(ctx context.Context, deleteReq *Or
 		return fmt.Errorf("error creating request for delete organization sso domain: %w", err)
 	}
 	return s.client.do(ctx, req, nil)
+}
+
+func (s *organizationSSOService) ListChanges(ctx context.Context, listReq *ListOrganizationSSOChangesRequest, opts ...ListOption) ([]*SSOChange, error) {
+	listOpts := defaultListOptions(opts...)
+	if listReq.UserID != "" {
+		listOpts.URLValues.Set("user_id", listReq.UserID)
+	}
+	if listReq.Kind != "" {
+		listOpts.URLValues.Set("kind", listReq.Kind)
+	}
+	if listReq.ExcludeNoChanges {
+		listOpts.URLValues.Set("exclude_no_changes", "true")
+	}
+
+	req, err := s.client.newRequest(http.MethodGet, path.Join(organizationSSOAPIPath(listReq.Organization), "changes"), nil, WithQueryParams(*listOpts.URLValues))
+	if err != nil {
+		return nil, fmt.Errorf("error creating request for list organization sso changes: %w", err)
+	}
+
+	resp := &CursorPaginatedResponse[*SSOChange]{}
+	if err := s.client.do(ctx, req, resp); err != nil {
+		return nil, err
+	}
+	return resp.Data, nil
 }
 
 func (s *organizationSSOService) doSSO(ctx context.Context, method, apiPath, action string) (*OrganizationSSO, error) {

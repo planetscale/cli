@@ -24,11 +24,12 @@ type AuthCheckResponse struct {
 	Organization      string      `json:"organization,omitempty"`
 	APIURL            string      `json:"api_url,omitempty"`
 	AgentGuideCommand string      `json:"agent_guide_command,omitempty"`
+	Warnings          []string    `json:"warnings,omitempty"`
 	Issues            []AuthIssue `json:"issues,omitempty"`
 	NextSteps         []string    `json:"next_steps,omitempty"`
 }
 
-func buildAuthCheckResponse(ctx context.Context, ch *cmdutil.Helper) AuthCheckResponse {
+func buildAuthCheckResponse(ctx context.Context, ch *cmdutil.Helper, storedToken bool) AuthCheckResponse {
 	resp := AuthCheckResponse{
 		APIURL:            ch.Config.BaseURL,
 		AgentGuideCommand: cmdutil.AgentGuideCmd(),
@@ -90,6 +91,12 @@ func buildAuthCheckResponse(ctx context.Context, ch *cmdutil.Helper) AuthCheckRe
 
 	resp.Status = "ok"
 	resp.Authenticated = true
+
+	if storedToken && resp.AuthMethod == "oauth" && ch.Config.DPoPKey == nil {
+		resp.Warnings = append(resp.Warnings,
+			"Your stored access token is not device-bound. Run `pscale auth login` to re-authenticate with a device-bound token.",
+		)
+	}
 
 	if org == "" {
 		resp.Issues = append(resp.Issues, AuthIssue{

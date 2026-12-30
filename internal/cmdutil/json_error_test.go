@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"strings"
 	"testing"
 
@@ -240,6 +241,52 @@ func TestGlobalJSONErrorResizeInProgress(t *testing.T) {
 		if step == AgentAuthCheckCmd() || step == AgentAuthLoginCmd() {
 			t.Fatalf("resize in progress should not suggest auth, got %#v", resp.NextSteps)
 		}
+	}
+}
+
+func TestGlobalJSONErrorDeviceBoundTokenRequired(t *testing.T) {
+	apiMsg := "Organization acme requires a device-bound CLI token. Update pscale and run `pscale auth login`."
+	err := fmt.Errorf("%s%w", apiMsg, &planetscale.Error{
+		Code:    planetscale.ErrPermission,
+		APICode: "device_bound_token_required",
+	})
+	resp := GlobalJSONError(err)
+
+	if resp.Status != "action_required" {
+		t.Fatalf("status = %q, want action_required", resp.Status)
+	}
+	if resp.Code() != "device_bound_token_required" {
+		t.Fatalf("code = %q, want device_bound_token_required", resp.Code())
+	}
+	if resp.Error != apiMsg || resp.Issues[0].Message != apiMsg {
+		t.Fatalf("message = %q / %q, want %q", resp.Error, resp.Issues[0].Message, apiMsg)
+	}
+	if len(resp.NextSteps) != 1 || resp.NextSteps[0] != AgentAuthLoginCmd() {
+		t.Fatalf("next_steps = %#v, want [%q]", resp.NextSteps, AgentAuthLoginCmd())
+	}
+
+	other403 := GlobalJSONError(&planetscale.Error{
+		Code:    planetscale.ErrPermission,
+		APICode: "forbidden",
+	})
+	if other403.Status != "error" {
+		t.Fatalf("other 403 status = %q, want error", other403.Status)
+	}
+	if other403.Code() != "forbidden" {
+		t.Fatalf("other 403 code = %q, want forbidden", other403.Code())
+	}
+}
+
+func TestGlobalJSONErrorWrappedAPIErrorKeepsMessageClassification(t *testing.T) {
+	err := fmt.Errorf("fetching report section %q: %w", "cpu", &planetscale.Error{
+		Code:    planetscale.ErrNotFound,
+		APICode: "not_found",
+	})
+	err = fmt.Errorf("%w: branch does not exist", err)
+	resp := GlobalJSONError(err)
+
+	if resp.Code() != "NOT_FOUND" {
+		t.Fatalf("code = %q, want NOT_FOUND", resp.Code())
 	}
 }
 

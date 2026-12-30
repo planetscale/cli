@@ -268,7 +268,8 @@ func HasHomebrew() bool {
 	return err == nil
 }
 
-var versionRegex = regexp.MustCompile(`Ver ([0-9]+)\.([0-9]+)\.([0-9]+)`)
+// MySQL 5.7 and older report the server version after "Distrib", not "Ver".
+var versionRegex = regexp.MustCompile(`(?:Ver|Distrib) ([0-9]+)\.([0-9]+)\.([0-9]+)`)
 
 // MySQLClientPath checks whether the 'mysql' client exists and returns the
 // path to the binary. The returned error contains instructions to install the
@@ -313,20 +314,37 @@ func MySQLClientPath() (string, mysql.AuthMethodDescription, error) {
 		return "", authMethod, fmt.Errorf("failed to run 'mysql --version': %w", err)
 	}
 
-	v := versionRegex.FindStringSubmatch(string(out))
-	if len(v) != 4 {
-		return "", authMethod, fmt.Errorf("could not parse server version from: %s", string(out))
-	}
-	major, err := strconv.Atoi(v[1])
+	authMethod, err = authMethodForClientVersion(string(out))
 	if err != nil {
-		return "", authMethod, fmt.Errorf("could not parse server version from: %s", string(out))
-	}
-
-	if major < 8 {
-		authMethod = mysql.MysqlNativePassword
+		return "", authMethod, err
 	}
 
 	return path, authMethod, nil
+}
+
+// authMethodForClientVersion picks the auth method the local proxy should offer
+// based on the output of 'mysql --version'.
+func authMethodForClientVersion(out string) (mysql.AuthMethodDescription, error) {
+	// Some distros (e.g. Arch Linux) ship MariaDB's client as 'mysql'. Its version
+	// numbers don't track MySQL's, and it defaults to mysql_native_password.
+	if strings.Contains(out, "MariaDB") {
+		return mysql.MysqlNativePassword, nil
+	}
+
+	v := versionRegex.FindStringSubmatch(out)
+	if len(v) != 4 {
+		return mysql.CachingSha2Password, fmt.Errorf("could not parse server version from: %s", out)
+	}
+	major, err := strconv.Atoi(v[1])
+	if err != nil {
+		return mysql.CachingSha2Password, fmt.Errorf("could not parse server version from: %s", out)
+	}
+
+	if major < 8 {
+		return mysql.MysqlNativePassword, nil
+	}
+
+	return mysql.CachingSha2Password, nil
 }
 
 func installInstructions(msg, pkg string) (string, mysql.AuthMethodDescription, error) {

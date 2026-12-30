@@ -13,6 +13,11 @@ import (
 
 // ListCmd encapsulates the command for listing backups for a branch.
 func ListCmd(ch *cmdutil.Helper) *cobra.Command {
+	var flags struct {
+		page    int
+		perPage int
+	}
+
 	cmd := &cobra.Command{
 		Use:     "list <database> <branch>",
 		Short:   "List all backups of a branch",
@@ -48,7 +53,10 @@ func ListCmd(ch *cmdutil.Helper) *cobra.Command {
 				Organization: ch.Config.Organization,
 				Database:     database,
 				Branch:       branch,
-			})
+			},
+				planetscale.WithPage(flags.page),
+				planetscale.WithPerPage(flags.perPage),
+			)
 			if err != nil {
 				switch cmdutil.ErrCode(err) {
 				case planetscale.ErrNotFound:
@@ -61,7 +69,11 @@ func ListCmd(ch *cmdutil.Helper) *cobra.Command {
 			end()
 
 			if len(backups) == 0 && ch.Printer.Format() == printer.Human {
-				ch.Printer.Printf("No backups exist in %s.\n", printer.BoldBlue(branch))
+				if flags.page > 0 {
+					ch.Printer.Println("No backups found on this page.")
+				} else {
+					ch.Printer.Printf("No backups exist in %s.\n", printer.BoldBlue(branch))
+				}
 				return nil
 			}
 
@@ -70,5 +82,7 @@ func ListCmd(ch *cmdutil.Helper) *cobra.Command {
 	}
 
 	cmd.Flags().BoolP("web", "w", false, "List backups in your web browser.")
+	cmd.Flags().IntVar(&flags.page, "page", 0, "Page number to fetch")
+	cmd.Flags().IntVar(&flags.perPage, "per-page", 100, "Number of results per page")
 	return cmd
 }

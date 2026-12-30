@@ -19,6 +19,7 @@ import (
 
 	"github.com/planetscale/cli/internal/cmdutil"
 	"github.com/planetscale/cli/internal/config"
+	"github.com/planetscale/cli/internal/mock"
 	ps "github.com/planetscale/cli/internal/planetscale"
 	"github.com/planetscale/cli/internal/printer"
 )
@@ -550,4 +551,256 @@ func TestAuthAttemptsDownloadKeepsRecoveryGuidanceAfterRetryFailure(t *testing.T
 	c.Assert(err, qt.ErrorMatches, `(?s).*export1.*signed download returned Service Unavailable.*pscale api organizations/my-org/auth-attempt-exports/export1/download > report\.zip.*`)
 	c.Assert(err.Error(), qt.Not(qt.Contains), "X-Amz-Signature")
 	c.Assert(downloadRequests, qt.Equals, 2)
+}
+
+func TestAuthAttemptsList(t *testing.T) {
+	c := qt.New(t)
+
+	var buf bytes.Buffer
+	format := printer.JSON
+	p := printer.NewPrinter(&format)
+	p.SetResourceOutput(&buf)
+
+	svc := &mock.AuthAttemptsService{
+		ListFn: func(ctx context.Context, req *ps.ListAuthAttemptsRequest) (*ps.AuthAttemptPage, error) {
+			c.Assert(req.Organization, qt.Equals, "my-org")
+			c.Assert(req.StartAt, qt.Equals, "2026-07-22T11:00:00Z")
+			c.Assert(req.Limit, qt.Equals, 100)
+			return &ps.AuthAttemptPage{
+				Attempts: []*ps.AuthAttempt{{
+					ID:           "aaa",
+					OccurredAt:   "2026-07-22 11:10:00.000",
+					Outcome:      "allow",
+					Username:     "app",
+					SourceIP:     "203.0.113.10",
+					DatabaseName: "app",
+					BranchName:   "main",
+				}},
+				NextCursor: "cursor-2",
+				HasMore:    true,
+			}, nil
+		},
+	}
+
+	cmd := ListAuthAttemptsCmd(&cmdutil.Helper{
+		Printer: p,
+		Config:  &config.Config{Organization: "my-org"},
+		Client: func() (*ps.Client, error) {
+			return &ps.Client{AuthAttempts: svc}, nil
+		},
+	})
+	cmd.SetArgs([]string{"--start-at", "2026-07-22T11:00:00Z"})
+	c.Assert(cmd.Execute(), qt.IsNil)
+	c.Assert(svc.ListFnInvoked, qt.IsTrue)
+	c.Assert(buf.String(), qt.Contains, `"next_cursor": "cursor-2"`)
+	c.Assert(buf.String(), qt.Contains, `"has_more": true`)
+	c.Assert(buf.String(), qt.Contains, `"id": "aaa"`)
+}
+
+func TestAuthAttemptsList_Follow(t *testing.T) {
+	c := qt.New(t)
+
+	previousWait := authAttemptFollowWait
+	authAttemptFollowWait = time.Hour
+	t.Cleanup(func() { authAttemptFollowWait = previousWait })
+
+	var buf bytes.Buffer
+	format := printer.JSON
+	p := printer.NewPrinter(&format)
+	p.SetResourceOutput(&buf)
+
+	var calls int
+	svc := &mock.AuthAttemptsService{
+		ListFn: func(ctx context.Context, req *ps.ListAuthAttemptsRequest) (*ps.AuthAttemptPage, error) {
+			calls++
+			if calls == 1 {
+				c.Assert(req.Cursor, qt.Equals, "")
+				return &ps.AuthAttemptPage{
+					Attempts:   []*ps.AuthAttempt{{ID: "aaa", Username: "app", Outcome: "allow"}},
+					NextCursor: "cursor-2",
+					HasMore:    true,
+				}, nil
+			}
+			c.Assert(req.Cursor, qt.Equals, "cursor-2")
+			c.Assert(req.StartAt, qt.Equals, "")
+			return &ps.AuthAttemptPage{NextCursor: "cursor-3", HasMore: false}, context.Canceled
+		},
+	}
+
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+
+	cmd := ListAuthAttemptsCmd(&cmdutil.Helper{
+		Printer: p,
+		Config:  &config.Config{Organization: "my-org"},
+		Client: func() (*ps.Client, error) {
+			return &ps.Client{AuthAttempts: svc}, nil
+		},
+	})
+	cmd.SetContext(ctx)
+	cmd.SetArgs([]string{"--follow", "--start-at", "2026-07-22T11:00:00Z"})
+	err := cmd.Execute()
+	c.Assert(err, qt.Equals, context.Canceled)
+	c.Assert(calls, qt.Equals, 2)
+	c.Assert(buf.String(), qt.Contains, `"id":"aaa"`)
+}
+
+func TestAuthAttemptsList_EmptyJSON(t *testing.T) {
+	c := qt.New(t)
+
+	var buf bytes.Buffer
+	format := printer.JSON
+	p := printer.NewPrinter(&format)
+	p.SetResourceOutput(&buf)
+
+	svc := &mock.AuthAttemptsService{
+		ListFn: func(ctx context.Context, req *ps.ListAuthAttemptsRequest) (*ps.AuthAttemptPage, error) {
+			return &ps.AuthAttemptPage{NextCursor: "cursor-2", HasMore: true}, nil
+		},
+	}
+
+	cmd := ListAuthAttemptsCmd(&cmdutil.Helper{
+		Printer: p,
+		Config:  &config.Config{Organization: "my-org"},
+		Client: func() (*ps.Client, error) {
+			return &ps.Client{AuthAttempts: svc}, nil
+		},
+	})
+	cmd.SetArgs([]string{"--start-at", "2026-07-22T11:00:00Z"})
+	c.Assert(cmd.Execute(), qt.IsNil)
+	c.Assert(buf.String(), qt.Contains, `"data": []`)
+	c.Assert(buf.String(), qt.Contains, `"next_cursor": "cursor-2"`)
+	c.Assert(buf.String(), qt.Not(qt.Contains), `"data": null`)
+}
+
+func TestAuthAttemptsList_CSVIncludesCursor(t *testing.T) {
+	c := qt.New(t)
+
+	var buf bytes.Buffer
+	format := printer.CSV
+	p := printer.NewPrinter(&format)
+	p.SetResourceOutput(&buf)
+
+	svc := &mock.AuthAttemptsService{
+		ListFn: func(ctx context.Context, req *ps.ListAuthAttemptsRequest) (*ps.AuthAttemptPage, error) {
+			return &ps.AuthAttemptPage{
+				Attempts:   []*ps.AuthAttempt{{ID: "aaa", Username: "app"}},
+				NextCursor: "cursor-2",
+				HasMore:    true,
+			}, nil
+		},
+	}
+
+	cmd := ListAuthAttemptsCmd(&cmdutil.Helper{
+		Printer: p,
+		Config:  &config.Config{Organization: "my-org"},
+		Client: func() (*ps.Client, error) {
+			return &ps.Client{AuthAttempts: svc}, nil
+		},
+	})
+	cmd.SetArgs([]string{"--start-at", "2026-07-22T11:00:00Z"})
+	c.Assert(cmd.Execute(), qt.IsNil)
+	c.Assert(buf.String(), qt.Contains, "id,occurred_at,outcome,username,source_ip,database,branch,next_cursor,has_more")
+	c.Assert(buf.String(), qt.Contains, "cursor-2")
+	c.Assert(buf.String(), qt.Contains, "aaa")
+}
+
+func TestAuthAttemptsList_EmptyCSV(t *testing.T) {
+	c := qt.New(t)
+
+	var buf bytes.Buffer
+	format := printer.CSV
+	p := printer.NewPrinter(&format)
+	p.SetResourceOutput(&buf)
+
+	svc := &mock.AuthAttemptsService{
+		ListFn: func(ctx context.Context, req *ps.ListAuthAttemptsRequest) (*ps.AuthAttemptPage, error) {
+			return &ps.AuthAttemptPage{NextCursor: "cursor-2", HasMore: true}, nil
+		},
+	}
+
+	cmd := ListAuthAttemptsCmd(&cmdutil.Helper{
+		Printer: p,
+		Config:  &config.Config{Organization: "my-org"},
+		Client: func() (*ps.Client, error) {
+			return &ps.Client{AuthAttempts: svc}, nil
+		},
+	})
+	cmd.SetArgs([]string{"--start-at", "2026-07-22T11:00:00Z"})
+	c.Assert(cmd.Execute(), qt.IsNil)
+	lines := strings.Split(strings.TrimSpace(buf.String()), "\n")
+	c.Assert(lines, qt.HasLen, 1)
+	c.Assert(lines[0], qt.Equals, "id,occurred_at,outcome,username,source_ip,database,branch,next_cursor,has_more")
+}
+
+func TestAuthAttemptsList_FollowCSVOneHeader(t *testing.T) {
+	c := qt.New(t)
+
+	previousWait := authAttemptFollowWait
+	authAttemptFollowWait = time.Hour
+	t.Cleanup(func() { authAttemptFollowWait = previousWait })
+
+	var buf bytes.Buffer
+	format := printer.CSV
+	p := printer.NewPrinter(&format)
+	p.SetResourceOutput(&buf)
+
+	var calls int
+	svc := &mock.AuthAttemptsService{
+		ListFn: func(ctx context.Context, req *ps.ListAuthAttemptsRequest) (*ps.AuthAttemptPage, error) {
+			calls++
+			switch calls {
+			case 1:
+				return &ps.AuthAttemptPage{
+					Attempts:   []*ps.AuthAttempt{{ID: "aaa", Username: "app", Outcome: "allow"}},
+					NextCursor: "cursor-2",
+					HasMore:    true,
+				}, nil
+			case 2:
+				return &ps.AuthAttemptPage{
+					Attempts:   []*ps.AuthAttempt{{ID: "bbb", Username: "app", Outcome: "deny"}},
+					NextCursor: "cursor-3",
+					HasMore:    true,
+				}, nil
+			default:
+				return &ps.AuthAttemptPage{NextCursor: "cursor-4", HasMore: false}, context.Canceled
+			}
+		},
+	}
+
+	cmd := ListAuthAttemptsCmd(&cmdutil.Helper{
+		Printer: p,
+		Config:  &config.Config{Organization: "my-org"},
+		Client: func() (*ps.Client, error) {
+			return &ps.Client{AuthAttempts: svc}, nil
+		},
+	})
+	cmd.SetContext(context.Background())
+	cmd.SetArgs([]string{"--follow", "--start-at", "2026-07-22T11:00:00Z"})
+	cmd.SilenceUsage = true
+	err := cmd.Execute()
+	c.Assert(err, qt.Equals, context.Canceled)
+	c.Assert(calls, qt.Equals, 3)
+	c.Assert(strings.Count(buf.String(), "id,occurred_at,outcome,username,source_ip,database,branch,next_cursor,has_more"), qt.Equals, 1)
+	c.Assert(buf.String(), qt.Contains, "aaa")
+	c.Assert(buf.String(), qt.Contains, "bbb")
+	c.Assert(buf.String(), qt.Contains, "cursor-2")
+	c.Assert(buf.String(), qt.Contains, "cursor-3")
+}
+
+func TestAuthAttemptsList_CursorAndStartAt(t *testing.T) {
+	c := qt.New(t)
+
+	format := printer.JSON
+	p := printer.NewPrinter(&format)
+	cmd := ListAuthAttemptsCmd(&cmdutil.Helper{
+		Printer: p,
+		Config:  &config.Config{Organization: "my-org"},
+		Client: func() (*ps.Client, error) {
+			return &ps.Client{AuthAttempts: &mock.AuthAttemptsService{}}, nil
+		},
+	})
+	cmd.SetArgs([]string{"--cursor", "c1", "--start-at", "2026-07-22T11:00:00Z"})
+	err := cmd.Execute()
+	c.Assert(err, qt.ErrorMatches, `--cursor cannot be combined with --start-at`)
 }

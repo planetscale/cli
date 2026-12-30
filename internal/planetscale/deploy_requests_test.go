@@ -495,7 +495,6 @@ func TestDeployRequests_Create(t *testing.T) {
 		Database:         testDatabase,
 		Notes:            "",
 		AutoDeleteBranch: true,
-		AutoCutover:      false,
 	})
 
 	testTime := time.Date(2021, time.January, 14, 10, 19, 23, 0, time.UTC)
@@ -557,6 +556,19 @@ func TestDeployRequests_CreateOmitsAggressiveCutoverUnlessSet(t *testing.T) {
 	c.Assert(json.Unmarshal([]byte(gotBody), &sent), qt.IsNil)
 	c.Assert(sent.AggressiveCutover, qt.IsNotNil)
 	c.Assert(*sent.AggressiveCutover, qt.IsTrue)
+}
+
+func TestCreateDeployRequestRequest_AutoCutoverJSON(t *testing.T) {
+	c := qt.New(t)
+
+	unset, err := json.Marshal(&CreateDeployRequestRequest{Branch: "development"})
+	c.Assert(err, qt.IsNil)
+	c.Assert(string(unset), qt.Not(qt.Contains), "auto_cutover")
+
+	disabled := false
+	body, err := json.Marshal(&CreateDeployRequestRequest{Branch: "development", AutoCutover: &disabled})
+	c.Assert(err, qt.IsNil)
+	c.Assert(string(body), qt.Contains, `"auto_cutover":false`)
 }
 
 func TestDeployRequests_AggressiveCutover(t *testing.T) {
@@ -727,6 +739,32 @@ func TestDeployRequests_ListQueryParams(t *testing.T) {
 	c.Assert(receivedQueryParams.Get("state"), qt.Equals, "closed")
 	c.Assert(receivedQueryParams.Get("branch"), qt.Equals, "dev")
 	c.Assert(receivedQueryParams.Get("into_branch"), qt.Equals, "main")
+	c.Assert(receivedQueryParams.Get("per_page"), qt.Equals, "100")
+}
+
+func TestDeployRequests_ListPaginationParams(t *testing.T) {
+	c := qt.New(t)
+
+	var receivedQueryParams url.Values
+
+	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		receivedQueryParams = r.URL.Query()
+		w.WriteHeader(200)
+		out := `{"data": []}`
+		_, err := w.Write([]byte(out))
+		c.Assert(err, qt.IsNil)
+	}))
+
+	client, err := NewClient(WithBaseURL(ts.URL))
+	c.Assert(err, qt.IsNil)
+
+	_, err = client.DeployRequests.List(context.Background(), &ListDeployRequestsRequest{
+		Organization: testOrg,
+		Database:     testDatabase,
+	}, WithPage(2), WithPerPage(50))
+	c.Assert(err, qt.IsNil)
+	c.Assert(receivedQueryParams.Get("page"), qt.Equals, "2")
+	c.Assert(receivedQueryParams.Get("per_page"), qt.Equals, "50")
 }
 
 func TestDeployRequests_SkipRevertDeploy(t *testing.T) {

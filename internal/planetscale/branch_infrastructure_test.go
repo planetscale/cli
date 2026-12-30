@@ -166,6 +166,7 @@ func TestBranchInfrastructure_GetPostgres(t *testing.T) {
 					"name": "primary-bouncer",
 					"target": "primary",
 					"replicas_per_cell": 1,
+					"replicas_per_zone": [{"zone": "us-east-2a", "replicas": 2}],
 					"region": {
 						"slug": "us-east-2",
 						"provider": "AWS",
@@ -234,6 +235,7 @@ func TestBranchInfrastructure_GetPostgres(t *testing.T) {
 	c.Assert(bouncer.Name, qt.Equals, "primary-bouncer")
 	c.Assert(bouncer.Target, qt.Equals, "primary")
 	c.Assert(bouncer.ReplicasPerCell, qt.Equals, 1)
+	c.Assert(bouncer.ReplicasPerZone, qt.DeepEquals, &[]PostgresBouncerZoneReplicas{{Zone: "us-east-2a", Replicas: 2}})
 	c.Assert(bouncer.Region.Slug, qt.Equals, "us-east-2")
 	c.Assert(bouncer.SKU.Name, qt.Equals, "HZB_C1_AMD64_PICO")
 	c.Assert(bouncer.SKU.DisplayName, qt.Equals, "Pico")

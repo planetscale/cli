@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"strings"
 	"time"
 
 	"github.com/planetscale/cli/internal/cmdutil"
@@ -27,9 +28,11 @@ func CreateCmd(ch *cmdutil.Helper) *cobra.Command {
 		wait              bool
 		replicas          *int
 		majorVersion      string
+		minorVersion      string
 		minStorage        int64
 		maxStorage        int64
 		cloudflareBilling string
+		encryptionKeyID   string
 	}
 
 	cmd := &cobra.Command{
@@ -53,9 +56,16 @@ func CreateCmd(ch *cmdutil.Helper) *cobra.Command {
 				createReq.Replicas = flags.replicas
 			}
 
-			if flags.majorVersion != "" {
-				createReq.MajorVersion = flags.majorVersion
+			if flags.minorVersion != "" {
+				if flags.majorVersion == "" {
+					return fmt.Errorf("--major-version is required with --minor-version")
+				}
+				if engine != ps.DatabaseEngineNeki {
+					return fmt.Errorf("--minor-version is only supported for Neki databases")
+				}
 			}
+			createReq.MajorVersion = flags.majorVersion
+			createReq.MinorVersion = flags.minorVersion
 
 			if (cmd.Flags().Changed("min-storage") || cmd.Flags().Changed("max-storage")) && engine != ps.DatabaseEnginePostgres && engine != ps.DatabaseEngineNeki {
 				return fmt.Errorf("--min-storage and --max-storage are only supported for Postgres or Neki databases")
@@ -68,6 +78,18 @@ func CreateCmd(ch *cmdutil.Helper) *cobra.Command {
 				}
 				if cmd.Flags().Changed("max-storage") {
 					createReq.Storage.MaximumStorageBytes = &flags.maxStorage
+				}
+			}
+
+			if cmd.Flags().Changed("encryption-key-id") {
+				if engine != ps.DatabaseEnginePostgres {
+					return errors.New("--encryption-key-id is only supported for Postgres databases")
+				}
+
+				createReq.EncryptionKeyID = strings.TrimSpace(flags.encryptionKeyID)
+				// The API ignores a blank key, and a key can't be added after creation.
+				if createReq.EncryptionKeyID == "" {
+					return errors.New("--encryption-key-id cannot be empty")
 				}
 			}
 
@@ -139,6 +161,7 @@ func CreateCmd(ch *cmdutil.Helper) *cobra.Command {
 	})
 
 	cmd.Flags().StringVar(&flags.majorVersion, "major-version", "", "For Postgres or Neki databases, the Postgres major version to use. Defaults to the latest available major version.")
+	cmd.Flags().StringVar(&flags.minorVersion, "minor-version", "", "For Neki databases, the PostgreSQL minor version to use. Requires --major-version.")
 	cmd.RegisterFlagCompletionFunc("major-version", func(cmd *cobra.Command, args []string, toComplete string) ([]cobra.Completion, cobra.ShellCompDirective) {
 		return []cobra.Completion{
 			cobra.CompletionWithDesc("17", "PostgreSQL 17"),
@@ -157,6 +180,9 @@ func CreateCmd(ch *cmdutil.Helper) *cobra.Command {
 
 	cmd.Flags().StringVar(&flags.cloudflareBilling, "cloudflare-billing", "", `Cloudflare billing proof as JSON, or "@-" to read it from stdin.`)
 	_ = cmd.Flags().MarkHidden("cloudflare-billing")
+
+	cmd.Flags().StringVar(&flags.encryptionKeyID, "encryption-key-id", "", "For Postgres databases on AWS, the ARN of a multi-region KMS key in the AWS account the database runs in. It encrypts backups and EBS volumes (on Metal, backups only) and can't be changed after creation.")
+	_ = cmd.Flags().MarkHidden("encryption-key-id")
 
 	cmd.Flags().BoolVar(&flags.wait, "wait", false, "Wait until the database is ready")
 

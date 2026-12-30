@@ -44,14 +44,14 @@ type MaintenanceSchedule struct {
 	Week                 string `header:"week" json:"week"`
 	HourUTC              int    `header:"hour_utc" json:"hour_utc"`
 	DurationHours        int    `header:"duration_hours" json:"duration_hours"`
-	NextWindow           int64  `header:"next_window,timestamp(ms|utc|human)" json:"next_window"`
-	LastWindow           int64  `header:"last_window,timestamp(ms|utc|human)" json:"last_window"`
+	NextWindow           int64  `header:"next_window,timestamp(ms|utc|RFC3339)" json:"next_window"`
+	LastWindow           int64  `header:"last_window,timestamp(ms|utc|RFC3339)" json:"last_window"`
 	PendingVitessVersion string `header:"pending_vitess" json:"pending_vitess"`
 	PendingMySQLVersion  string `header:"pending_mysql" json:"pending_mysql"`
-	ExpiresAt            *int64 `header:"expires_at,timestamp(ms|utc|human)" json:"expires_at"`
-	DeadlineAt           *int64 `header:"deadline_at,timestamp(ms|utc|human)" json:"deadline_at"`
-	CreatedAt            int64  `header:"created_at,timestamp(ms|utc|human)" json:"created_at"`
-	UpdatedAt            int64  `header:"updated_at,timestamp(ms|utc|human)" json:"updated_at"`
+	ExpiresAt            *int64 `header:"expires_at,timestamp(ms|utc|RFC3339)" json:"expires_at"`
+	DeadlineAt           *int64 `header:"deadline_at,timestamp(ms|utc|RFC3339)" json:"deadline_at"`
+	CreatedAt            int64  `header:"created_at,timestamp(ms|utc|RFC3339)" json:"created_at"`
+	UpdatedAt            int64  `header:"updated_at,timestamp(ms|utc|RFC3339)" json:"updated_at"`
 
 	orig *ps.MaintenanceSchedule
 }

@@ -2,12 +2,17 @@ package auth
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"errors"
+	"strings"
 	"testing"
 
 	"github.com/planetscale/cli/internal/cmdutil"
 	"github.com/planetscale/cli/internal/config"
+	"github.com/planetscale/cli/internal/dpop"
+	"github.com/planetscale/cli/internal/mock"
+	"github.com/planetscale/cli/internal/planetscale"
 	"github.com/planetscale/cli/internal/printer"
 )
 
@@ -15,7 +20,7 @@ func TestBuildAuthCheckResponseNoAuth(t *testing.T) {
 	ch := &cmdutil.Helper{
 		Config: &config.Config{BaseURL: "https://api.example.com/v1"},
 	}
-	resp := buildAuthCheckResponse(t.Context(), ch)
+	resp := buildAuthCheckResponse(t.Context(), ch, true)
 	if resp.Authenticated {
 		t.Fatal("expected unauthenticated")
 	}
@@ -132,5 +137,135 @@ func TestFinishLoginJSONOrgSetupFailure(t *testing.T) {
 	}
 	if len(resp.Issues) == 0 || resp.Issues[0].Code != "ORG_SETUP_FAILED" {
 		t.Fatalf("issues = %#v", resp.Issues)
+	}
+}
+
+func TestCheckCmdUnboundTokenWarnsInHumanAndJSON(t *testing.T) {
+	run := func(format printer.Format) string {
+		t.Helper()
+		var out bytes.Buffer
+		p := printer.NewPrinter(&format)
+		p.SetHumanOutput(&out)
+		p.SetResourceOutput(&out)
+		ch := &cmdutil.Helper{
+			Printer: p,
+			Config: &config.Config{
+				BaseURL:      "https://api.example.com/v1",
+				Organization: "acme",
+				AccessToken:  "unbound-token",
+			},
+			Client: func() (*planetscale.Client, error) {
+				return &planetscale.Client{
+					Organizations: &mock.OrganizationsService{
+						ListFn: func(context.Context) ([]*planetscale.Organization, error) {
+							return []*planetscale.Organization{{Name: "acme"}}, nil
+						},
+					},
+				}, nil
+			},
+		}
+		resp := buildAuthCheckResponse(t.Context(), ch, true)
+		if err := renderAuthCheck(ch, resp); err != nil {
+			t.Fatalf("renderAuthCheck (%v): %v", format, err)
+		}
+		return out.String()
+	}
+
+	human := run(printer.Human)
+	if !strings.Contains(human, "Warning:") || !strings.Contains(human, "pscale auth login") {
+		t.Fatalf("human output missing warning: %q", human)
+	}
+
+	rawJSON := run(printer.JSON)
+	var resp AuthCheckResponse
+	if err := json.Unmarshal([]byte(rawJSON), &resp); err != nil {
+		t.Fatalf("json unmarshal: %v", err)
+	}
+	if resp.Status != "ok" || !resp.Authenticated {
+		t.Fatalf("status=%q authenticated=%v", resp.Status, resp.Authenticated)
+	}
+	if len(resp.Warnings) != 1 || !strings.Contains(resp.Warnings[0], "pscale auth login") {
+		t.Fatalf("warnings = %#v", resp.Warnings)
+	}
+}
+
+func TestCheckCmdBoundTokenNoWarning(t *testing.T) {
+	key, err := dpop.NewKey()
+	if err != nil {
+		t.Fatalf("dpop.NewKey: %v", err)
+	}
+
+	run := func(format printer.Format) string {
+		t.Helper()
+		var out bytes.Buffer
+		p := printer.NewPrinter(&format)
+		p.SetHumanOutput(&out)
+		p.SetResourceOutput(&out)
+		ch := &cmdutil.Helper{
+			Printer: p,
+			Config: &config.Config{
+				BaseURL:      "https://api.example.com/v1",
+				Organization: "acme",
+				AccessToken:  "bound-token",
+				DPoPKey:      key,
+			},
+			Client: func() (*planetscale.Client, error) {
+				return &planetscale.Client{
+					Organizations: &mock.OrganizationsService{
+						ListFn: func(context.Context) ([]*planetscale.Organization, error) {
+							return []*planetscale.Organization{{Name: "acme"}}, nil
+						},
+					},
+				}, nil
+			},
+		}
+		resp := buildAuthCheckResponse(t.Context(), ch, true)
+		if err := renderAuthCheck(ch, resp); err != nil {
+			t.Fatalf("renderAuthCheck (%v): %v", format, err)
+		}
+		return out.String()
+	}
+
+	human := run(printer.Human)
+	if strings.Contains(human, "Warning:") {
+		t.Fatalf("unexpected warning in human output: %q", human)
+	}
+
+	rawJSON := run(printer.JSON)
+	if strings.Contains(rawJSON, `"warnings"`) {
+		t.Fatalf("unexpected warnings key in JSON output: %q", rawJSON)
+	}
+}
+
+func TestCheckCmdExplicitTokenNoWarning(t *testing.T) {
+	var out bytes.Buffer
+	format := printer.JSON
+	p := printer.NewPrinter(&format)
+	p.SetHumanOutput(&out)
+	p.SetResourceOutput(&out)
+	ch := &cmdutil.Helper{
+		Printer: p,
+		Config: &config.Config{
+			BaseURL:      "https://api.example.com/v1",
+			Organization: "acme",
+			AccessToken:  "explicit-token",
+		},
+		Client: func() (*planetscale.Client, error) {
+			return &planetscale.Client{
+				Organizations: &mock.OrganizationsService{
+					ListFn: func(context.Context) ([]*planetscale.Organization, error) {
+						return []*planetscale.Organization{{Name: "acme"}}, nil
+					},
+				},
+			}, nil
+		},
+	}
+	cmd := CheckCmd(ch)
+	cmd.SetContext(t.Context())
+	if err := cmd.Execute(); err != nil {
+		t.Fatalf("Execute: %v", err)
+	}
+	if strings.Contains(out.String(), `"warnings"`) {
+		t.Fatalf("unexpected warnings for explicit token: %q", out.String())
 	}
 }

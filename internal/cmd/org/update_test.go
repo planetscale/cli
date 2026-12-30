@@ -151,7 +151,42 @@ func TestOrganization_UpdateCmdRequiresUpdateFlag(t *testing.T) {
 
 	cmd := UpdateCmd(ch)
 	cmd.SetArgs([]string{"--org", "planetscale"})
-	c.Assert(cmd.Execute(), qt.ErrorMatches, "at least one of --billing-email, --idp-managed-roles, --idp-sso-managed-roles, --spend-alert, or --spend-alert-amount must be provided")
+	c.Assert(cmd.Execute(), qt.ErrorMatches, "at least one of --billing-email, --idp-managed-roles, --idp-sso-managed-roles, --multiple-admins-required-for-database-deletion, --spend-alert, or --spend-alert-amount must be provided")
+}
+
+func TestOrganization_UpdateCmdRequiresTwoAdminsForDatabaseDeletion(t *testing.T) {
+	c := qt.New(t)
+
+	svc := &mock.OrganizationsService{
+		UpdateFn: func(ctx context.Context, req *ps.UpdateOrganizationRequest) (*ps.Organization, error) {
+			c.Assert(req.MultipleAdminsRequiredForDatabaseDeletion, qt.IsNotNil)
+			c.Assert(*req.MultipleAdminsRequiredForDatabaseDeletion, qt.IsTrue)
+			c.Assert(req.BillingEmail, qt.IsNil)
+			c.Assert(req.InvoiceBudgetAlerts, qt.IsNil)
+			return &ps.Organization{Name: req.Organization, MultipleAdminsRequiredForDatabaseDeletion: true}, nil
+		},
+	}
+
+	format := printer.JSON
+	p := printer.NewPrinter(&format)
+	var buf bytes.Buffer
+	p.SetResourceOutput(&buf)
+	ch := &cmdutil.Helper{
+		Printer: p,
+		Config:  &config.Config{},
+		Client: func() (*ps.Client, error) {
+			return &ps.Client{Organizations: svc}, nil
+		},
+	}
+
+	cmd := UpdateCmd(ch)
+	cmd.SetArgs([]string{"--org", "planetscale", "--multiple-admins-required-for-database-deletion"})
+	c.Assert(cmd.Execute(), qt.IsNil)
+	c.Assert(svc.UpdateFnInvoked, qt.IsTrue)
+	c.Assert(buf.String(), qt.JSONEquals, &ps.Organization{
+		Name: "planetscale",
+		MultipleAdminsRequiredForDatabaseDeletion: true,
+	})
 }
 
 func TestOrganization_UpdateCmdRejectsAmountWithDisabledSpendAlert(t *testing.T) {

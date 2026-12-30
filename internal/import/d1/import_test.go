@@ -2,7 +2,15 @@ package d1
 
 import (
 	"context"
+	"encoding/binary"
 	"errors"
+	"fmt"
+	"io"
+	"net"
+	"os"
+	"path/filepath"
+	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -288,4 +296,203 @@ func TestWithConnectionRetryRespectsContext(t *testing.T) {
 	if err == nil {
 		t.Fatal("expected context or retry error")
 	}
+}
+
+func TestExecPostgresSQLDirectDriver(t *testing.T) {
+	// Place a stub psql ahead of PATH to verify execPostgresSQL never invokes psql.
+	binDir := t.TempDir()
+	marker := filepath.Join(binDir, "psql-invoked")
+	stub := filepath.Join(binDir, "psql")
+	script := fmt.Sprintf("#!/bin/sh\ntouch %q\nexit 1\n", marker)
+	if err := os.WriteFile(stub, []byte(script), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", binDir+string(os.PathListSeparator)+os.Getenv("PATH"))
+
+	t.Run("commits multi-statement DDL in one transaction", func(t *testing.T) {
+		srv := startFakePostgresServer(t, nil)
+		ddl := "CREATE TABLE \"a\" (\"id\" BIGINT);\nCREATE TABLE \"b\" (\"id\" BIGINT);\n"
+		if err := execPostgresSQL(context.Background(), srv.uri, "schema", ddl); err != nil {
+			t.Fatalf("execPostgresSQL: %v", err)
+		}
+		got := srv.queries()
+		if len(got) != 3 || !strings.EqualFold(got[0], "begin") || got[1] != ddl || !strings.EqualFold(got[2], "commit") {
+			t.Fatalf("queries = %q, want [begin, ddl, commit]", got)
+		}
+		if _, err := os.Stat(marker); !os.IsNotExist(err) {
+			t.Fatal("psql stub was invoked")
+		}
+	})
+
+	t.Run("rolls back on syntax error without invoking client commands", func(t *testing.T) {
+		srv := startFakePostgresServer(t, func(q string) string {
+			if strings.Contains(q, `\`) {
+				return "syntax error at or near backslash"
+			}
+			return ""
+		})
+		cases := []string{
+			fmt.Sprintf("CREATE TABLE \"t\" (\"x\" TEXT CHECK (\\o %s));\n", marker),
+			fmt.Sprintf("CREATE TABLE \"t\" (\n  \"x\" TEXT CHECK (\n  \\O %s\n  )\n);\n", marker),
+		}
+		for _, sqlText := range cases {
+			err := execPostgresSQL(context.Background(), srv.uri, "schema", sqlText)
+			if err == nil {
+				t.Fatalf("expected error for %q", sqlText)
+			}
+		}
+		got := srv.queries()
+		hasRollback := false
+		for _, q := range got {
+			if strings.EqualFold(q, "rollback") {
+				hasRollback = true
+			}
+		}
+		if !hasRollback {
+			t.Fatalf("expected rollback after error, queries = %q", got)
+		}
+		if _, err := os.Stat(marker); !os.IsNotExist(err) {
+			t.Fatal("psql stub or client command was invoked")
+		}
+	})
+}
+
+type fakePostgresServer struct {
+	uri string
+	mu  sync.Mutex
+	log []string
+}
+
+func (s *fakePostgresServer) queries() []string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	out := make([]string, len(s.log))
+	copy(out, s.log)
+	return out
+}
+
+func startFakePostgresServer(t *testing.T, errForQuery func(string) string) *fakePostgresServer {
+	t.Helper()
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = ln.Close() })
+
+	srv := &fakePostgresServer{
+		uri: fmt.Sprintf("postgres://test@%s/postgres?sslmode=disable", ln.Addr().String()),
+	}
+
+	go func() {
+		for {
+			conn, err := ln.Accept()
+			if err != nil {
+				return
+			}
+			go srv.serveConn(conn, errForQuery)
+		}
+	}()
+	return srv
+}
+
+func (s *fakePostgresServer) serveConn(conn net.Conn, errForQuery func(string) string) {
+	defer conn.Close()
+
+	// Startup handshake (handle optional SSLRequest).
+	for {
+		var length int32
+		if err := binary.Read(conn, binary.BigEndian, &length); err != nil || length < 8 {
+			return
+		}
+		buf := make([]byte, length-4)
+		if _, err := io.ReadFull(conn, buf); err != nil {
+			return
+		}
+		if length == 8 && binary.BigEndian.Uint32(buf[:4]) == 80877103 {
+			if _, err := conn.Write([]byte{'N'}); err != nil {
+				return
+			}
+			continue
+		}
+		break
+	}
+
+	// AuthenticationOk + ReadyForQuery('I')
+	if err := writePGMessage(conn, 'R', []byte{0, 0, 0, 0}); err != nil {
+		return
+	}
+	if err := writePGMessage(conn, 'Z', []byte{'I'}); err != nil {
+		return
+	}
+
+	txState := byte('I')
+	for {
+		var hdr [5]byte
+		if _, err := io.ReadFull(conn, hdr[:]); err != nil {
+			return
+		}
+		msgType := hdr[0]
+		length := int(binary.BigEndian.Uint32(hdr[1:5]))
+		if length < 4 {
+			return
+		}
+		payload := make([]byte, length-4)
+		if _, err := io.ReadFull(conn, payload); err != nil {
+			return
+		}
+		switch msgType {
+		case 'X':
+			return
+		case 'Q':
+			query := strings.TrimRight(string(payload), "\x00")
+			s.mu.Lock()
+			s.log = append(s.log, query)
+			s.mu.Unlock()
+
+			if errForQuery != nil {
+				if msg := errForQuery(query); msg != "" {
+					errBody := append([]byte{'S'}, []byte("ERROR\x00")...)
+					errBody = append(errBody, 'C')
+					errBody = append(errBody, []byte("42601\x00")...)
+					errBody = append(errBody, 'M')
+					errBody = append(errBody, []byte(msg+"\x00")...)
+					errBody = append(errBody, 0)
+					_ = writePGMessage(conn, 'E', errBody)
+					if txState == 'T' {
+						txState = 'E'
+					}
+					_ = writePGMessage(conn, 'Z', []byte{txState})
+					continue
+				}
+			}
+
+			tag := "OK"
+			switch strings.ToLower(strings.TrimSpace(query)) {
+			case "begin":
+				tag = "BEGIN"
+				txState = 'T'
+			case "commit":
+				tag = "COMMIT"
+				txState = 'I'
+			case "rollback":
+				tag = "ROLLBACK"
+				txState = 'I'
+			}
+			_ = writePGMessage(conn, 'C', append([]byte(tag), 0))
+			_ = writePGMessage(conn, 'Z', []byte{txState})
+		default:
+			return
+		}
+	}
+}
+
+func writePGMessage(w io.Writer, typ byte, body []byte) error {
+	hdr := make([]byte, 5)
+	hdr[0] = typ
+	binary.BigEndian.PutUint32(hdr[1:5], uint32(len(body)+4))
+	if _, err := w.Write(hdr); err != nil {
+		return err
+	}
+	_, err := w.Write(body)
+	return err
 }

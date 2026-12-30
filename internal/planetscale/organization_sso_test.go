@@ -222,3 +222,66 @@ func TestOrganizationSSO_GetDomain(t *testing.T) {
 	c.Assert(domain.Domain, qt.Equals, "example.com")
 	c.Assert(domain.State, qt.Equals, "pending")
 }
+
+func TestOrganizationSSO_ListChanges(t *testing.T) {
+	c := qt.New(t)
+
+	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		c.Assert(r.Method, qt.Equals, http.MethodGet)
+		c.Assert(r.URL.Path, qt.Equals, "/v1/organizations/my-org/sso/changes")
+		c.Assert(r.URL.Query().Get("user_id"), qt.Equals, "user_1")
+		c.Assert(r.URL.Query().Get("kind"), qt.Equals, "role")
+		c.Assert(r.URL.Query().Get("exclude_no_changes"), qt.Equals, "true")
+		c.Assert(r.URL.Query().Get("starting_after"), qt.Equals, "chg_0")
+		c.Assert(r.URL.Query().Get("limit"), qt.Equals, "10")
+		w.WriteHeader(200)
+		_, err := w.Write([]byte(`{
+			"type": "list",
+			"has_next": false,
+			"has_prev": false,
+			"cursor_start": "chg_1",
+			"cursor_end": "chg_1",
+			"data": [{
+				"type": "SsoChange",
+				"id": "chg_1",
+				"kind": "role",
+				"source": "sso_login",
+				"identity_provider": "Okta",
+				"outcome": "changed",
+				"previous_role": "member",
+				"previous_role_name": "Member",
+				"resulting_role": "admin",
+				"resulting_role_name": "Admin",
+				"role_attribute_key": "role.slug",
+				"role_attribute_value": "admin",
+				"role_attribute_missing": false,
+				"idp_groups": ["admins"],
+				"team": null,
+				"user": {"id": "user_1", "display_name": "Ada", "email": "ada@example.com", "avatar_url": ""},
+				"actor_display_name": "Okta",
+				"no_changes": false,
+				"reason": "SSO assigned admin",
+				"reason_detail": null,
+				"created_at": "2021-01-14T10:19:23.000Z"
+			}]
+		}`))
+		c.Assert(err, qt.IsNil)
+	}))
+
+	client, err := NewClient(WithBaseURL(ts.URL))
+	c.Assert(err, qt.IsNil)
+
+	got, err := client.OrganizationSSO.ListChanges(context.Background(), &ListOrganizationSSOChangesRequest{
+		Organization:     "my-org",
+		UserID:           "user_1",
+		Kind:             "role",
+		ExcludeNoChanges: true,
+	}, WithStartingAfter("chg_0"), WithLimit(10))
+	c.Assert(err, qt.IsNil)
+	c.Assert(got, qt.HasLen, 1)
+	c.Assert(got[0].ID, qt.Equals, "chg_1")
+	c.Assert(got[0].Kind, qt.Equals, "role")
+	c.Assert(got[0].User.Email, qt.Equals, "ada@example.com")
+	c.Assert(got[0].PreviousRole, qt.IsNotNil)
+	c.Assert(*got[0].PreviousRole, qt.Equals, "member")
+}

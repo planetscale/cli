@@ -214,7 +214,7 @@ func printHumanConnectionList(out io.Writer, list live.ConnectionList, topology 
 		fmt.Fprintln(out, warning)
 	}
 	for _, warning := range list.Warnings {
-		fmt.Fprintln(out, "warning: incomplete results: "+live.SanitizeDisplayText(warning))
+		fmt.Fprintln(out, "warning: incomplete results: "+printer.SanitizeDisplayText(warning))
 	}
 
 	if len(list.Connections) == 0 {
@@ -242,7 +242,7 @@ func printHumanConnectionList(out io.Writer, list live.ConnectionList, topology 
 			writeHumanField(out, "database", conn.DatabaseName)
 		}
 		fmt.Fprintln(out, "query:")
-		fmt.Fprintln(out, live.SanitizeMultilineDisplayText(conn.QueryText))
+		fmt.Fprintln(out, printer.SanitizeMultilineDisplayText(conn.QueryText))
 	}
 }
 
@@ -262,7 +262,7 @@ func vitessHumanFields(conn live.Connection) [][2]string {
 }
 
 func writeHumanField(out io.Writer, name, value string) {
-	fmt.Fprintf(out, "%-16s %s\n", name+":", live.SanitizeDisplayText(value))
+	fmt.Fprintf(out, "%-16s %s\n", name+":", printer.SanitizeDisplayText(value))
 }
 
 func unreachableInstanceWarning(instances []live.InstanceMeta) string {

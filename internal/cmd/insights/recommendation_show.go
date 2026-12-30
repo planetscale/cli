@@ -82,6 +82,9 @@ func RecommendationShowCmd(ch *cmdutil.Helper) *cobra.Command {
 				if recommendation.DDLStatement != "" {
 					ch.Printer.Printf("\n%s\n%s\n", printer.Bold("DDL:"), recommendation.DDLStatement)
 				}
+				if recommendation.State == "open" {
+					printAgentTip(ctx, ch, client, database, "", fmt.Sprintf("--schema-recommendation %d", recommendation.Number))
+				}
 				return nil
 			}
 

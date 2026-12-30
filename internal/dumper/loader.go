@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"sync/atomic"
 	"time"
@@ -33,6 +34,11 @@ const (
 	tableSuffix  = ".sql"
 )
 
+// CSV and JSON writers use the same numbered chunk naming convention as SQL.
+var unsupportedDataFilename = regexp.MustCompile(`^.+\..+\.[0-9]{5,}\.(csv|json)$`)
+
+var errUnsupportedDataFormat = errors.New("unsupported dump data format")
+
 type Loader struct {
 	cfg *Config
 	log *zap.Logger
@@ -47,12 +53,6 @@ func NewLoader(cfg *Config) (*Loader, error) {
 
 // Run used to start the loader worker.
 func (l *Loader) Run(ctx context.Context) error {
-	pool, err := NewPool(l.log, l.cfg.Threads, l.cfg.Address, l.cfg.User, l.cfg.Password, l.cfg.SessionVars, "")
-	if err != nil {
-		return err
-	}
-	defer pool.Close()
-
 	if l.cfg.ShowDetails && l.cfg.AllowDifferentDestination {
 		l.cfg.Printer.Println("The allow different destination option is enabled for this restore.")
 		l.cfg.Printer.Printf("Files that do not begin with the provided database name of %s will still be processed without having to rename them first.\n", printer.BoldBlue(l.cfg.Database))
@@ -70,6 +70,12 @@ func (l *Loader) Run(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
+
+	pool, err := NewPool(l.log, l.cfg.Threads, l.cfg.Address, l.cfg.User, l.cfg.Password, l.cfg.SessionVars, "")
+	if err != nil {
+		return err
+	}
+	defer pool.Close()
 
 	// database.
 	conn := pool.Get()
@@ -213,6 +219,8 @@ func (l *Loader) loadFiles(dir string) (*Files, error) {
 				if l.cfg.ShowDetails {
 					l.cfg.Printer.Println("  |- View file: " + printer.BoldBlue(filepath.Base(path)))
 				}
+			case l.canRestoreData() && l.canIncludeTable(tbl) && unsupportedDataFilename.MatchString(filepath.Base(path)):
+				return fmt.Errorf("%w in %q: restore-dump supports SQL data only; use a SQL dump or --schema-only", errUnsupportedDataFormat, filepath.Base(path))
 			default:
 				if strings.HasSuffix(path, tableSuffix) {
 					if l.canIncludeTable(tbl) {
@@ -226,6 +234,9 @@ func (l *Loader) loadFiles(dir string) (*Files, error) {
 		}
 		return nil
 	}); err != nil {
+		if errors.Is(err, errUnsupportedDataFormat) {
+			return nil, err
+		}
 		return nil, fmt.Errorf("loader.file.walk.error:%+v", err)
 	}
 	return files, nil
@@ -326,13 +337,20 @@ func (l *Loader) restoreTableSchema(overwrite bool, tables []string, conn *Conne
 		for _, query := range queries {
 			// Skip empty queries and block comments
 			trimmedQuery := strings.TrimSpace(query)
-			if trimmedQuery == "" || strings.HasPrefix(trimmedQuery, "/*") {
+			if trimmedQuery == "" || isCommentStatement(trimmedQuery) {
 				continue
+			}
+
+			// Drop a leading block comment first: a line inside it that starts
+			// with -- is not a line comment.
+			statement := query
+			if strings.HasPrefix(trimmedQuery, "/*") {
+				statement = sqlparser.StripLeadingComments(statement)
 			}
 
 			// Filter out line comments (--) but keep the rest of the query
 			var cleanedLines []string
-			for _, line := range strings.Split(query, "\n") {
+			for _, line := range strings.Split(statement, "\n") {
 				trimmedLine := strings.TrimSpace(line)
 				// Skip empty lines and comment-only lines
 				if trimmedLine != "" && !strings.HasPrefix(trimmedLine, "--") {
@@ -421,7 +439,7 @@ func (l *Loader) restoreViews(overwrite bool, views []string, conn *Connection) 
 		}
 
 		for _, query := range queries {
-			if !strings.HasPrefix(query, "/*") && query != "" {
+			if !isCommentStatement(query) && query != "" {
 				if overwrite {
 					l.log.Info(
 						"drop(overwrite.is.true)",
@@ -518,7 +536,7 @@ func (l *Loader) restoreTable(ctx context.Context, table string, conn *Connectio
 			return 0, ctx.Err()
 		}
 
-		if !strings.HasPrefix(query, "/*") && query != "" {
+		if !isCommentStatement(query) && query != "" {
 			queryBytes := len(query)
 			if queryBytes <= l.cfg.MaxQuerySize {
 				if l.cfg.ShowDetails {
@@ -595,6 +613,33 @@ func (l *Loader) canRestoreData() bool {
 	}
 
 	return l.cfg.DataOnly
+}
+
+// isCommentStatement reports whether a statement that starts with a block
+// comment holds nothing but comments, so there is nothing to execute. A comment
+// followed by SQL is not a comment statement.
+func isCommentStatement(query string) bool {
+	if !strings.HasPrefix(query, "/*") {
+		return false
+	}
+
+	rest := query
+	for rest != "" {
+		switch {
+		case strings.HasPrefix(rest, "/*"):
+			_, after, found := strings.Cut(rest[2:], "*/")
+			if !found {
+				return true
+			}
+			rest = after
+		case strings.HasPrefix(rest, "--"), strings.HasPrefix(rest, "#"):
+			_, rest, _ = strings.Cut(rest, "\n")
+		default:
+			return false
+		}
+		rest = strings.TrimSpace(rest)
+	}
+	return true
 }
 
 func tableNameFromFilename(filename string) string {

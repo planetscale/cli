@@ -61,6 +61,14 @@ type CreateNekiShardConfigurationProfileRequest struct {
 	Storage              *NekiStorage `json:"storage,omitempty"`
 }
 
+type DuplicateNekiShardConfigurationProfileRequest struct {
+	Organization         string `json:"-"`
+	Database             string `json:"-"`
+	Branch               string `json:"-"`
+	ConfigurationProfile string `json:"-"`
+	Name                 string `json:"name"`
+}
+
 type UpdateNekiShardConfigurationProfileRequest struct {
 	Organization         string                       `json:"-"`
 	Database             string                       `json:"-"`
@@ -225,6 +233,7 @@ type NekiShardConfigurationProfilesService interface {
 	List(context.Context, *ListNekiShardConfigurationProfilesRequest) ([]*NekiShardConfigurationProfile, error)
 	Get(context.Context, *GetNekiShardConfigurationProfileRequest) (*NekiShardConfigurationProfile, error)
 	Create(context.Context, *CreateNekiShardConfigurationProfileRequest) (*NekiShardConfigurationProfile, error)
+	Duplicate(context.Context, *DuplicateNekiShardConfigurationProfileRequest) (*NekiShardConfigurationProfile, error)
 	Update(context.Context, *UpdateNekiShardConfigurationProfileRequest) (*NekiShardConfigurationProfile, error)
 	Delete(context.Context, *DeleteNekiShardConfigurationProfileRequest) error
 	GetDefault(context.Context, *GetDefaultNekiShardConfigurationProfileRequest) (*NekiShardConfigurationProfile, error)
@@ -260,6 +269,11 @@ func (s *nekiShardConfigurationProfilesService) Get(ctx context.Context, r *GetN
 
 func (s *nekiShardConfigurationProfilesService) Create(ctx context.Context, r *CreateNekiShardConfigurationProfileRequest) (*NekiShardConfigurationProfile, error) {
 	return s.getProfile(ctx, http.MethodPost, nekiShardConfigurationProfilesAPIPath(r.Organization, r.Database, r.Branch), r)
+}
+
+func (s *nekiShardConfigurationProfilesService) Duplicate(ctx context.Context, r *DuplicateNekiShardConfigurationProfileRequest) (*NekiShardConfigurationProfile, error) {
+	profilePath := nekiShardConfigurationProfileAPIPath(r.Organization, r.Database, r.Branch, r.ConfigurationProfile)
+	return s.getProfile(ctx, http.MethodPost, path.Join(profilePath, "duplicate"), r)
 }
 
 func (s *nekiShardConfigurationProfilesService) Update(ctx context.Context, r *UpdateNekiShardConfigurationProfileRequest) (*NekiShardConfigurationProfile, error) {

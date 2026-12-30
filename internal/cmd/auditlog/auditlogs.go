@@ -19,7 +19,7 @@ import (
 func AuditLogCmd(ch *cmdutil.Helper) *cobra.Command {
 	cmd := &cobra.Command{
 		Use:               "audit-log <command>",
-		Short:             "List audit logs and download authentication-attempt exports",
+		Short:             "List audit logs and authentication attempts",
 		PersistentPreRunE: cmdutil.CheckAuthentication(ch.Config),
 	}
 
@@ -41,7 +41,7 @@ type AuditLog struct {
 	Event     string `header:"event" json:"type"`
 	RemoteIP  string `header:"remote_ip" json:"remote_ip"`
 	Location  string `header:"location" json:"location"`
-	CreatedAt int64  `header:"created_at,timestamp(ms|utc|human)" json:"created_at"`
+	CreatedAt int64  `header:"created_at,timestamp(ms|utc|RFC3339)" json:"created_at"`
 
 	orig *ps.AuditLog
 }

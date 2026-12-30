@@ -2,14 +2,50 @@ package planetscale
 
 import (
 	"context"
+	"encoding/base64"
+	"encoding/json"
 	"fmt"
 	"net"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 
 	qt "github.com/frankban/quicktest"
+	"github.com/planetscale/cli/internal/dpop"
 )
+
+func TestDPoPAccessToken(t *testing.T) {
+	c := qt.New(t)
+	key, err := dpop.NewKey()
+	c.Assert(err, qt.IsNil)
+
+	var jtis []string
+	var srvURL string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		c.Check(r.Header.Get("Authorization"), qt.Equals, "DPoP tok")
+		parts := strings.Split(r.Header.Get("DPoP"), ".")
+		c.Assert(parts, qt.HasLen, 3)
+		raw, err := base64.RawURLEncoding.DecodeString(parts[1])
+		c.Assert(err, qt.IsNil)
+		var p struct{ JTI, HTU string }
+		c.Assert(json.Unmarshal(raw, &p), qt.IsNil)
+		c.Check(p.HTU, qt.Equals, srvURL+"/v1/x")
+		jtis = append(jtis, p.JTI)
+	}))
+	defer srv.Close()
+	srvURL = srv.URL
+
+	client, err := NewClient(WithBaseURL(srv.URL), WithDPoPAccessToken("tok", key))
+	c.Assert(err, qt.IsNil)
+	for _, u := range []string{srv.URL + "/v1/x", srv.URL + "/v1/x?page=2"} {
+		res, err := client.client.Get(u)
+		c.Assert(err, qt.IsNil)
+		res.Body.Close()
+	}
+	c.Assert(jtis, qt.HasLen, 2)
+	c.Assert(jtis[0], qt.Not(qt.Equals), jtis[1])
+}
 
 func TestDo(t *testing.T) {
 	tests := []struct {
@@ -284,7 +320,7 @@ func TestSameHostCheckRedirect(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			c := qt.New(t)
-			check := makeSameHostCheckRedirect(tt.apiHost)
+			check := SameHostCheckRedirect(tt.apiHost)
 
 			req, err := http.NewRequest(http.MethodGet, tt.redirectURL, nil)
 			c.Assert(err, qt.IsNil)

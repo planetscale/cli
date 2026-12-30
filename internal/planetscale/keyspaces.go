@@ -18,6 +18,7 @@ type Keyspace struct {
 	Sharded                          bool                              `json:"sharded"`
 	Replicas                         uint64                            `json:"replicas"`
 	ExtraReplicas                    uint64                            `json:"extra_replicas"`
+	ReadOnlyReplicas                 uint64                            `json:"rdonly_replicas"`
 	ResizePending                    bool                              `json:"resize_pending"`
 	Resizing                         bool                              `json:"resizing"`
 	Ready                            bool                              `json:"ready"`
@@ -164,6 +165,11 @@ type DeleteKeyspaceRequest struct {
 	Keyspace     string `json:"-"`
 }
 
+type KeyspaceDeletionRequest struct {
+	ID    string `json:"id"`
+	Actor Actor  `json:"actor"`
+}
+
 type UpdateReadOnlyRegionsRequest struct {
 	Organization    string                          `json:"-"`
 	Database        string                          `json:"-"`
@@ -198,6 +204,9 @@ type ResizeKeyspaceRequest struct {
 	Keyspace      string  `json:"-"`
 	ExtraReplicas *uint   `json:"extra_replicas,omitempty"`
 	ClusterSize   *string `json:"cluster_size,omitempty"`
+
+	// nil leaves the count unchanged and 0 removes the read-only replicas.
+	ReadOnlyReplicas *uint `json:"rdonly_replicas,omitempty"`
 }
 
 type KeyspaceResizeRequest struct {
@@ -211,6 +220,9 @@ type KeyspaceResizeRequest struct {
 	Replicas         uint `json:"replicas"`
 	ExtraReplicas    uint `json:"extra_replicas"`
 	PreviousReplicas uint `json:"previous_replicas"`
+
+	ReadOnlyReplicas         *uint `json:"rdonly_replicas"`
+	PreviousReadOnlyReplicas uint  `json:"previous_rdonly_replicas"`
 
 	UpdatedAt   time.Time  `json:"updated_at"`
 	CreatedAt   time.Time  `json:"created_at"`
@@ -334,7 +346,7 @@ type KeyspacesService interface {
 	LintExternal(context.Context, *LintExternalKeyspaceRequest) (*LintExternalKeyspaceResponse, error)
 	List(context.Context, *ListKeyspacesRequest) ([]*Keyspace, error)
 	Get(context.Context, *GetKeyspaceRequest) (*Keyspace, error)
-	Delete(context.Context, *DeleteKeyspaceRequest) error
+	Delete(context.Context, *DeleteKeyspaceRequest) (*KeyspaceDeletionRequest, error)
 	UpdateReadOnlyRegions(context.Context, *UpdateReadOnlyRegionsRequest) ([]*ReadOnlyRegionKeyspace, error)
 	VSchema(context.Context, *GetKeyspaceVSchemaRequest) (*VSchema, error)
 	UpdateVSchema(context.Context, *UpdateKeyspaceVSchemaRequest) (*VSchema, error)
@@ -348,6 +360,12 @@ type KeyspacesService interface {
 	ListConfigChanges(context.Context, *ListKeyspaceConfigChangesRequest) ([]*VitessConfigChange, error)
 	GetConfigChange(context.Context, *GetKeyspaceConfigChangeRequest) (*VitessConfigChange, error)
 	CancelConfigChange(context.Context, *CancelKeyspaceConfigChangeRequest) error
+	ListShards(context.Context, *ListKeyspaceShardsRequest) ([]*KeyspaceShard, error)
+	EnablePerShardSizing(context.Context, *EnableKeyspacePerShardSizingRequest) ([]*KeyspaceShard, error)
+	ListShardResizes(context.Context, *ListKeyspaceShardResizesRequest) ([]*KeyspaceShardResizeRequest, error)
+	CreateShardResize(context.Context, *CreateKeyspaceShardResizeRequest) (*KeyspaceShardResizeRequest, error)
+	GetShardResize(context.Context, *GetKeyspaceShardResizeRequest) (*KeyspaceShardResizeRequest, error)
+	CancelShardResize(context.Context, *CancelKeyspaceShardResizeRequest) (*KeyspaceShardResizeRequest, error)
 }
 
 type keyspacesService struct {
@@ -455,13 +473,18 @@ func (s *keyspacesService) LintExternal(ctx context.Context, lintReq *LintExtern
 }
 
 // Delete deletes a keyspace from a branch.
-func (s *keyspacesService) Delete(ctx context.Context, deleteReq *DeleteKeyspaceRequest) error {
+func (s *keyspacesService) Delete(ctx context.Context, deleteReq *DeleteKeyspaceRequest) (*KeyspaceDeletionRequest, error) {
 	req, err := s.client.newRequest(http.MethodDelete, keyspaceAPIPath(deleteReq.Organization, deleteReq.Database, deleteReq.Branch, deleteReq.Keyspace), nil)
 	if err != nil {
-		return fmt.Errorf("error creating http request: %w", err)
+		return nil, fmt.Errorf("error creating http request: %w", err)
 	}
 
-	return s.client.do(ctx, req, nil)
+	var kdr *KeyspaceDeletionRequest
+	if err := s.client.do(ctx, req, &kdr); err != nil {
+		return nil, err
+	}
+
+	return kdr, nil
 }
 
 // VSchema returns the VSchema for a keyspace in a branch

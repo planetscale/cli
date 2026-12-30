@@ -7,7 +7,9 @@ import (
 	"github.com/planetscale/cli/internal/cmd/admin"
 	"github.com/planetscale/cli/internal/cmd/branch/vtctld"
 	"github.com/planetscale/cli/internal/cmd/configprofile"
+	"github.com/planetscale/cli/internal/cmd/externalshard"
 	"github.com/planetscale/cli/internal/cmd/nekichanges"
+	"github.com/planetscale/cli/internal/cmd/postgresversions"
 	"github.com/planetscale/cli/internal/cmd/router"
 	"github.com/planetscale/cli/internal/cmd/shard"
 	"github.com/planetscale/cli/internal/cmd/sidecar"
@@ -40,7 +42,7 @@ func BranchCmd(ch *cmdutil.Helper) *cobra.Command {
 
 	cmd.AddGroup(
 		&cobra.Group{ID: branchGroupDatabase, Title: printer.Bold("MySQL, Postgres, and Neki branch commands:")},
-		&cobra.Group{ID: branchGroupMySQLPostgres, Title: printer.Bold("MySQL and Postgres:")},
+		&cobra.Group{ID: branchGroupMySQLPostgres, Title: printer.Bold("MySQL, Postgres, and Neki:")},
 		&cobra.Group{ID: branchGroupVitess, Title: printer.Bold("Vitess/MySQL-specific:")},
 		&cobra.Group{ID: branchGroupPostgres, Title: printer.Bold("Postgres-specific:")},
 		&cobra.Group{ID: branchGroupPostgresNeki, Title: printer.Bold("Postgres and Neki:")},
@@ -77,10 +79,12 @@ func BranchCmd(ch *cmdutil.Helper) *cobra.Command {
 	add(branchGroupPostgres, ExtensionsCmd(ch))
 	add(branchGroupPostgres, SwitchoverCmd(ch))
 	add(branchGroupPostgresNeki, MaintenanceCmd(ch))
+	add(branchGroupPostgresNeki, postgresversions.BranchCmd(ch))
 	add(branchGroupNeki, DataTopologyCmd(ch))
 	add(branchGroupNeki, nekichanges.ChangesCmd(ch))
 	add(branchGroupNeki, admin.AdminCmd(ch))
 	add(branchGroupNeki, configprofile.ConfigProfileCmd(ch))
+	add(branchGroupNeki, externalshard.ExternalShardCmd(ch))
 	add(branchGroupNeki, router.RouterCmd(ch))
 	add(branchGroupNeki, shard.ShardCmd(ch))
 	add(branchGroupNeki, sidecar.SidecarCmd(ch))
@@ -96,8 +100,8 @@ type DatabaseBranch struct {
 	Production     bool   `header:"production" json:"production"`
 	SafeMigrations bool   `header:"safe migrations" json:"safe_migrations"`
 	Ready          bool   `header:"ready" json:"ready"`
-	CreatedAt      int64  `header:"created_at,timestamp(ms|utc|human)" json:"created_at"`
-	UpdatedAt      int64  `header:"updated_at,timestamp(ms|utc|human)" json:"updated_at"`
+	CreatedAt      int64  `header:"created_at,timestamp(ms|utc|RFC3339)" json:"created_at"`
+	UpdatedAt      int64  `header:"updated_at,timestamp(ms|utc|RFC3339)" json:"updated_at"`
 
 	orig *ps.DatabaseBranch
 }
@@ -144,8 +148,8 @@ type PostgresBranch struct {
 	Region       string `header:"region" json:"region"`
 	Production   bool   `header:"production" json:"production"`
 	Ready        bool   `header:"ready" json:"ready"`
-	CreatedAt    int64  `header:"created_at,timestamp(ms|utc|human)" json:"created_at"`
-	UpdatedAt    int64  `header:"updated_at,timestamp(ms|utc|human)" json:"updated_at"`
+	CreatedAt    int64  `header:"created_at,timestamp(ms|utc|RFC3339)" json:"created_at"`
+	UpdatedAt    int64  `header:"updated_at,timestamp(ms|utc|RFC3339)" json:"updated_at"`
 	orig         *ps.PostgresBranch
 }
 

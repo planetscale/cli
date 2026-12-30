@@ -22,8 +22,9 @@ var authAttemptExportPollInterval = 2 * time.Second
 func AuthAttemptsCmd(ch *cmdutil.Helper) *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "auth-attempts <command>",
-		Short: "Download authentication-attempt export reports",
+		Short: "List authentication attempts and download export reports",
 	}
+	cmd.AddCommand(ListAuthAttemptsCmd(ch))
 	cmd.AddCommand(DownloadAuthAttemptsCmd(ch))
 	return cmd
 }

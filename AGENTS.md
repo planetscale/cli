@@ -19,11 +19,11 @@ This repository is public. Do not include internal or sensitive information in c
 
 ## Concepts
 
-PlanetScale is a serverless database platform for **MySQL** (via Vitess), **PostgreSQL**, and **Neki** (sharded Postgres). Resources are namespaced: an **organization** (org) owns **databases**, and each database contains **branches** — isolated copies of schema (and, for Postgres and Neki, data) that work like git branches. The default branch is typically `main` (production). Most commands target a database + branch and take `--org` to say which organization they belong to. Throughout this guide, `<org>`, `<database>`, and `<branch>` are placeholders for those names — pick a branch with `"ready": true` from `branch list`.
+PlanetScale is a serverless database platform for **MySQL** (via Vitess), **PostgreSQL**, and **Neki** (sharded Postgres). Resources are namespaced: an **organization** (org) owns **databases**, and each database contains **branches** — isolated database environments that work like git branches (Vitess/MySQL branches copy the schema; Postgres and Neki branches start empty unless created from a backup with `--restore` or `--restore-point`). The default branch is typically `main` (production). Most commands target a database + branch and take `--org` to say which organization they belong to. Throughout this guide, `<org>`, `<database>`, and `<branch>` are placeholders for those names — pick a branch with `"ready": true` from `branch list`.
 
 On Vitess/MySQL, schema changes ship via **deploy requests**: online, non-blocking migrations you review and then deploy.
 
-Many commands are engine-specific, and some operations use different commands per engine. Schema changes: Vitess/MySQL uses `deploy-request`; Postgres and Neki branches apply DDL directly. Access: Vitess/MySQL uses `password`; Postgres and Neki use `role`. Resize: Vitess/MySQL uses `keyspace resize`; Postgres uses `branch resize`; Neki uses `branch config-profile`, `router`, and `shard`. Vitess/MySQL-only: `deploy-request`, `keyspace` (including `keyspace create-external`), `branch vtctld move-tables`, `connect`, `password`. `pscale workflow` is deprecated; use `pscale branch vtctld move-tables` to move tables. Postgres-only: `traffic-control`, branch `switchover`/`parameters`, `branch extensions enable`/`disable`, `branch maintenance window`/`event`, and `import d1`. Postgres and Neki: `role`, `branch maintenance run`. Neki-only: `branch shard`, `config-profile`, `router`, `sidecar`, `admin`, `data-topology`, `changes`. The rest (`database`, `branch`, `sql`, `shell`, `insights`, `metrics`, `backup`, `org`, `auth`, `api`) work on all three.
+Many commands are engine-specific, and some operations use different commands per engine. Schema changes: Vitess/MySQL uses `deploy-request`; Postgres and Neki branches apply DDL directly. Access: Vitess/MySQL uses `password`; Postgres and Neki use `role`. Resize: Vitess/MySQL uses `keyspace resize`; Postgres uses `branch resize`; Neki uses `branch config-profile`, `router`, and `shard`. Vitess/MySQL-only: `deploy-request`, `keyspace` (including `keyspace create-external`), `branch vtctld move-tables`, `connect`, `password`. `pscale workflow` is deprecated; use `pscale branch vtctld move-tables` to move tables. Postgres-only: `traffic-control`, `pgbouncer`, branch `switchover`/`parameters`, `branch extensions enable`/`disable`, `branch maintenance window`/`event`, and `import d1`. Postgres and Neki: `role`, `branch maintenance run`. Neki-only: `branch shard`, `external-shard`, `config-profile`, `router`, `sidecar`, `admin`, `data-topology`, `changes`. The rest (`database`, `branch`, `sql`, `shell`, `insights`, `metrics`, `backup`, `org`, `auth`, `api`) work on all three.
 
 When a database is "weird" (slow, erroring, locked, bloated):
 
@@ -106,7 +106,18 @@ pscale --org <org> database list --format json
    pscale org member remove user@example.com --org <org> --format json --force
    ```
 
-   Only org admins can change another member's role or remove someone else. Nobody can change their own role. `--role` is `admin`, `member`, or `analyst`.
+   Only org admins can change another member's role or remove someone else. Nobody can change their own role. `--role` is a built-in name (`admin`, `member`, or `analyst`) or a custom role slug.
+
+   Organization custom roles (identified by slug). `--permissions` is repeatable or comma-separated and must include `show_organization`. Delete needs `--force` in JSON:
+
+   ```bash
+   pscale org custom-role list --org <org> --format json
+   pscale org custom-role list --org <org> --format json --page 2 --per-page 25
+   pscale org custom-role show <slug> --org <org> --format json
+   pscale org custom-role create --org <org> --format json --name "Billing admin" --permissions show_organization,show_invoice
+   pscale org custom-role update <slug> --org <org> --format json --name "Billing admin" --description "Can view billing" --permissions show_organization,show_invoice
+   pscale org custom-role delete <slug> --org <org> --format json --force
+   ```
 
    Organization SSO (admin session, or a token with `manage_sso`). Disable, directory disable, and domain delete need `--force` in JSON. Success JSON includes `next_steps`. Configure, directory enable, and domain verify return `portal_url` and `browser_opened`; if `browser_opened` is false, open `portal_url`. `enable` JSON includes `domain_verification_url` when present. `domain verify` does not return a domain id. Prefer `domain verify --wait`: it prints the portal URL, polls `domain list` until a new domain id appears, then polls `domain show` until that domain is verified or failed. Without `--wait`, open `portal_url`, then `domain list` and `domain show <domain-id>` to check state. `--idp-sso-managed-roles` is for SSO profile roles; `--idp-managed-roles` is for directory sync roles. They are mutually exclusive: enabling one turns the other off, and enabling both in one call is rejected.
 
@@ -122,7 +133,16 @@ pscale --org <org> database list --format json
    pscale org sso domain verify --org <org> --format json
    pscale org sso domain verify --org <org> --format json --wait
    pscale org sso domain delete <domain-id> --org <org> --format json --force
+   pscale org sso changes --org <org> --format json
+   pscale org sso changes --org <org> --format json --kind role --exclude-no-changes
+   pscale org sso changes --org <org> --format json --user-id <user-id>
    ```
+
+   `org sso changes` lists role and team changes from SSO sign-in and directory
+   sync in the last 90 days (cursor pagination: `--starting-after`,
+   `--ending-before`, `--limit`). `--kind` is `role` or `team`. Tokens need SSO
+   management and member read access; a signed-in member can pass their own
+   `--user-id`.
 
 Organization teams and team members:
 
@@ -141,18 +161,43 @@ pscale org team member remove <team> <email-or-id> --org <org> --format json --f
 
 Team identifiers may be IDs, names, or slugs. Team and membership deletion requires approval before using `--force`. SSO/directory-managed teams cannot be updated, deleted, or have members added or removed through the API.
 
+Organization and database approval requests (second-admin actions such as
+deleting a database). A request stays open for 72 hours; cancel your own to
+withdraw it. Cancel needs `--force` in JSON:
+
+```bash
+pscale org approval-request list --org <org> --format json
+pscale org approval-request cancel <id> --org <org> --format json --force
+pscale database approval-request list <database> --org <org> --format json
+pscale database approval-request cancel <database> <id> --org <org> --format json --force
+```
+
+Authentication attempts as a live NDJSON stream. One-shot JSON is
+`{data, next_cursor, has_more}`. `--cursor` cannot combine with `--start-at`.
+`--follow` keeps polling (5 requests/minute/org); without `--cursor` or
+`--start-at` it starts one minute ago. Rows appear about a minute after they
+are recorded.
+
+```bash
+pscale audit-log auth-attempts list --org <org> --format json --start-at 2026-07-22T11:00:00Z
+pscale audit-log auth-attempts list --org <org> --format json --cursor <next_cursor>
+pscale audit-log auth-attempts list --org <org> --format json --follow
+```
+
 5. **Discover resources** before SQL:
 
    ```bash
    pscale database list --org <org> --format json
    pscale database regions list <database> --org <org> --format json
    pscale database read-only-regions list <database> --org <org> --format json
+   pscale database event list <database> --org <org> --format json --type branch.ready
    pscale branch list <database> --org <org> --format json
    ```
 
    `database regions list` returns the regions available to that database for
    its engine. `database read-only-regions list` returns configured Vitess
-   read-only regions for the database's default branch.
+   read-only regions for the database's default branch. `database event list`
+   requires `--type` (webhook event names; see `pscale webhook event-types`).
 
 6. **Query** (read-only default):
 
@@ -329,6 +374,8 @@ Query historical or current branch metrics through the public metrics API:
 ```bash
 pscale metrics show <database> <branch> --org <org> --format json --metric queries --metric latency_p99 --period 1h
 pscale metrics instant <database> <branch> --org <org> --format json --metric planetscale_volume_usage_percentage
+pscale metrics show <database> <branch> --org <org> --format json --metric planetscale_primary_pods_cpu_util_percentages --config-profile <profile>
+pscale metrics show <database> <branch> --org <org> --format json --metric planetscale_neki_router_queries --router <router>
 pscale metrics report <database> <branch> --org <org> --format json --period 1d
 pscale metrics queries <database> <branch> --org <org> --format json --metric latency_p99 --fingerprint <fingerprint> --keyspace <keyspace> --period 1h
 pscale metrics tables <database> <branch> --org <org> --format json
@@ -373,9 +420,15 @@ pscale insights recommendations show <database> <number> --org <org> --format js
 pscale insights recommendations dismiss <database> <number> --org <org> --format json --force  # dismiss a recommendation
 pscale insights agent runs <database> <branch> --org <org> --format json                  # Insights Agent runs, newest first
 pscale insights agent runs show <database> <branch> <number> --org <org> --format json    # one run with its stages and pull request
-pscale insights agent runs create <database> <branch> --org <org> --format json --fingerprint <fingerprint> --keyspace <keyspace>  # review up to 5 slow queries
-pscale insights agent runs create <database> <branch> --org <org> --format json --schema-recommendation <number>  # implement up to 5 recommendations
+pscale insights agent runs create <database> <branch> --org <org> --format json --force --fingerprint <fingerprint> --keyspace <keyspace>  # review up to 5 slow queries
+pscale insights agent runs create <database> <branch> --org <org> --format json --force --schema-recommendation <number>  # implement up to 5 recommendations
+pscale insights agent runs create <database> <branch> --org <org> --format json --force --branch-tuning  # suggest cluster size, replica, and parameter changes
+pscale insights agent runs create <database> <branch> --org <org> --format json --force --schema-recommendation <number> --wait  # block until the run finishes (default --wait-timeout 30m)
 pscale insights agent runs cancel <database> <branch> <number> --org <org> --format json --force
+pscale insights agent runs feedback <database> <branch> <number> --org <org> --format json --rating not_useful --reason too_risky --note "..."  # rate a completed run; --reason and --note optional
+pscale insights agent suggestions <database> <branch> <number> --org <org> --format json  # a branch tuning run's suggestions
+pscale insights agent suggestions accept <database> <branch> <number> <id>... --org <org> --format json --force
+pscale insights agent suggestions dismiss <database> <branch> <number> <id> --org <org> --format json --force
 pscale insights agent schedules <database> <branch> --org <org> --format json
 pscale insights agent schedules update <database> <branch> <run-type> --org <org> --format json --enabled --frequency week --day-of-week 1 --time 03:00 --time-zone UTC
 pscale branch query-patterns list <database> <branch> --org <org> --format json
@@ -384,6 +437,10 @@ pscale branch query-patterns delete <database> <branch> <report-id> --org <org> 
 ```
 
 `queries show` takes an individual execution/sample `id`; `queries samples` and `queries summary` take a query `fingerprint`. These identifiers are not interchangeable. `queries summary` requires the keyspace from the queries list and accepts `--period`, or a paired `--from`/`--to` ISO 8601 range.
+
+To fix a slow query or schema recommendation, offer `pscale insights agent runs create` with its `--fingerprint` and `--keyspace`, or `--schema-recommendation <number>`. Runs may open a pull request, so ask the user first, then pass `--force`. Runs take up to about 23 minutes. `--wait` polls until the run finishes and prints the finished run (JSON: the run object with `pull_request.url` and `html_url`). It exits non-zero when the run fails or is cancelled (the error includes `failure_message`), or does not finish within `--wait-timeout`; the run keeps going after a timeout, so follow it with `runs show`.
+
+Branch tuning (`runs create --branch-tuning`) suggests cluster size, replica, and parameter changes. Accepting suggestions queues branch changes that may restart the database, so ask the user first, then pass `--force`.
 
 `branch query-patterns download` generates a new report, waits, and writes CSV. Use list/show/delete for reports that already exist.
 
@@ -475,13 +532,15 @@ pscale deploy-request retry <database> <number> --org <org> --format json
 
 ## Vitess keyspaces
 
-List and show keyspaces on a branch. Create an **internal** keyspace with `keyspace create`. Attach an existing MySQL database as an **external** keyspace on a **production** branch with `keyspace create-external`. `--source-database` is the remote MySQL database name, not the PlanetScale database. `--cluster-size` is optional; when omitted, PlanetScale chooses a size from the source storage. List external sizes with `pscale size cluster list --org <org> --format json --external`. Do not pass `--additional-replicas` for external keyspaces.
+List and show keyspaces on a branch. Create an **internal** keyspace with `keyspace create`. Attach an existing MySQL database as an **external** keyspace on a **production** branch with `keyspace create-external`. `--source-database` is the remote MySQL database name, not the PlanetScale database. `--cluster-size` is optional; when omitted, PlanetScale chooses a size from the source storage. List external sizes with `pscale size cluster list --org <org> --format json --external`. Do not pass `--additional-replicas` or `--rdonly-replicas` for external keyspaces.
 
 Ask the user for the source password; do not invent credentials. `--dry-run` checks connectivity and prints schema lint errors without creating the keyspace. A source can still be created when it connects, even if lint reports table-level errors.
 
 ```bash
 pscale keyspace list <database> <branch> --org <org> --format json
 pscale keyspace show <database> <branch> <keyspace> --org <org> --format json
+pscale keyspace approval-request list <database> <branch> <keyspace> --org <org> --format json
+pscale keyspace approval-request cancel <database> <branch> <keyspace> <id> --org <org> --format json --force
 pscale size cluster list --org <org> --format json --external
 pscale keyspace create-external <database> <branch> <keyspace> --org <org> --format json \
   --host <host> --source-database <remote-db> --username <user> --password <password> \
@@ -490,6 +549,7 @@ pscale keyspace create-external <database> <branch> <keyspace> --org <org> --for
   --host <host> --source-database <remote-db> --username <user> --password <password> \
   --ssl-mode required --dry-run
 pscale keyspace resize <database> <branch> <keyspace> --org <org> --format json --cluster-size PS_20E
+pscale keyspace resize <database> <branch> <keyspace> --org <org> --format json --rdonly-replicas 2  # 0 removes them
 pscale keyspace resize status <database> <branch> <keyspace> --org <org> --format json
 ```
 
@@ -546,7 +606,7 @@ pscale branch vtctld move-tables status <database> <branch> --org <org> --format
 pscale branch vtctld move-tables switch-traffic <database> <branch> --org <org> --format json \
   --workflow <workflow> --target-keyspace <target> --tablet-types REPLICA,RDONLY
 pscale branch vtctld move-tables switch-traffic <database> <branch> --org <org> --format json \
-  --workflow <workflow> --target-keyspace <target> --tablet-types PRIMARY
+  --workflow <workflow> --target-keyspace <target> --tablet-types PRIMARY --initialize-target-sequences
 pscale branch vtctld move-tables reverse-traffic <database> <branch> --org <org> --format json \
   --workflow <workflow> --target-keyspace <target>
 pscale branch vtctld move-tables complete <database> <branch> --org <org> --format json \
@@ -556,6 +616,8 @@ pscale branch vtctld move-tables cancel <database> <branch> --org <org> --format
 ```
 
 On `complete`, `--keep-data=true` keeps the source tables and `--keep-data=false` drops them. Always use `--keep-data=true` when the source is an external keyspace, since those tables are in the user's own database. If the source keyspace has been deleted or is unreachable, `complete` and `cancel` take `--ignore-source-keyspace` to finish without touching it; only use it after confirming the source is gone.
+
+Always pass `--initialize-target-sequences` when switching `PRIMARY` traffic: it advances sequences in the target VSchema past existing IDs (needed for unsharded-to-sharded moves, or new inserts collide with existing rows) and is a no-op when none are defined.
 
 Ask the user before `switch-traffic` with `PRIMARY`, `complete` without `--dry-run`, and `cancel`.
 
@@ -637,6 +699,16 @@ pscale branch resize cancel <database> <branch> --org <org> --format json
 - `resize cancel` prints `{"result": "canceled", "branch": "<branch>"}` in JSON mode.
 - MySQL databases are rejected: use `pscale keyspace resize` for Vitess keyspaces.
 
+## PostgreSQL version discovery
+
+```bash
+pscale org postgres-versions --org <org> --format json
+pscale org postgres-versions --org <org> --engine neki --format json
+pscale branch postgres-versions <database> <branch> --org <org> --format json
+```
+
+The organization command lists versions from the default update channel for each engine. Use `--engine neki` or `--engine postgresql` to select one. The branch command uses the engine and update channel of the existing branch. Results include the full version, `default`, `default_for_major_version`, and `preview`.
+
 ## Postgres dedicated read replicas
 
 Dedicated read replicas provide dedicated regional capacity for Postgres
@@ -651,13 +723,16 @@ pscale dedicated-read-replica create <database> <branch> <name> --region <region
 pscale dedicated-read-replica update <database> <branch> <name> --replicas 3 --org <org> --format json
 pscale dedicated-read-replica update <database> <branch> <name> --cluster-size PS_20_GCP_X86 --parameters pgconf.max_connections=300 --org <org> --format json
 pscale dedicated-read-replica delete <database> <branch> <name> --org <org> --format json --force
+pscale dedicated-read-replica detach <database> <branch> <name> --org <org> --format json --force
+pscale dedicated-read-replica upgrade <database> <branch> <name> --major-version 18 --org <org> --format json --force
 ```
 
 - `create` requires a name and `--region`. The API defaults to one instance and the primary cluster size when `--replicas` and `--cluster-size` are omitted.
-- `show`, `update`, and `delete` identify the dedicated read replica by name.
+- `show`, `update`, `delete`, `detach`, and `upgrade` identify the dedicated read replica by name.
 - `update` requires at least one of `--replicas`, `--cluster-size`, or repeatable `--parameters namespace.name=value`. Parameter values must be greater than or equal to the primary's corresponding values.
 - Creating and updating dedicated read replicas is asynchronous; inspect `state` and `ready` in the returned object or with `list`.
-- `delete` requires explicit approval before using `--force`.
+- `upgrade` detaches the dedicated read replica into a new branch with the same name, then upgrades that branch to `--major-version`. The upgrade continues after the command returns; check it with `pscale branch show`.
+- `delete`, `detach`, and `upgrade` require explicit approval before using `--force`.
 - `read-only-replica` remains available as a backwards-compatible command alias. It prints a deprecation warning on stderr; stdout is unchanged.
 - PostgreSQL only. For Vitess/MySQL, use `pscale keyspace read-only-regions`.
 
@@ -684,6 +759,25 @@ pscale branch switchover show <database> <branch> <id> --org <org> --format json
 - Writes are briefly interrupted while the switch completes. A branch accepts one switchover at a time.
 - A switchover that ends in `failed` has an unconfirmed outcome: the primary may still have moved and nothing is rolled back. Check the current primary with `pscale branch infra <database> <branch> --org <org> --format json` before retrying.
 - `--candidate` is rejected for branches without replicas. Poll status with `pscale branch switchover show <database> <branch> <id> --org <org> --format json`.
+
+## Postgres PgBouncer restarts
+
+`pscale pgbouncer restart` restarts a dedicated PgBouncer one instance at a time. Pass `primary` as the name to restart the primary's local PgBouncer. Postgres only.
+
+```bash
+pscale pgbouncer restart <database> <branch> <name> --org <org> --format json --force
+pscale pgbouncer restart <database> <branch> primary --org <org> --format json --force --wait
+
+# Latest restart, or one restart by id
+pscale pgbouncer restart status <database> <branch> <name> --org <org> --format json
+pscale pgbouncer restart status <database> <branch> <name> <restart-id> --org <org> --format json
+```
+
+- Ask the user before running `restart`. Each instance drains for up to two minutes, then closes any remaining connections and interrupts their in-flight transactions.
+- JSON output requires `--force`. Without `--wait`, the command returns the restart (`id`, `state`) and exits. `--wait` polls until the restart finishes or `--wait-timeout` expires (default 30m). A timeout leaves the restart running. JSON returns `action_required` with code `PGBOUNCER_RESTART_WAIT_TIMEOUT` and exits 1. Poll `restart status` instead of starting another restart.
+- A `failed` or `canceled` restart prints a JSON error with code `PGBOUNCER_RESTART_FAILED` or `PGBOUNCER_RESTART_CANCELED` and exits 2. A failed restart may have restarted some instances; nothing is rolled back.
+- After a restart is created, `--wait` errors include its `id`, `state`, and a `restart status` next step. Check its status before starting another restart.
+- `restart status` without an id prints `[]` when the PgBouncer has never been restarted.
 
 ## Branch maintenance
 
@@ -826,6 +920,39 @@ pscale branch shard delete <database> <branch> <shard-id> --org <org> --force --
 - Assigning a shard reconciles it toward the target configuration profile's infrastructure settings.
 - `delete` is destructive. Ask the user to approve the exact shard before adding `--force`.
 
+## Neki external shards
+
+Use `pscale branch external-shard` to inspect external shards: Postgres databases outside the Neki cluster that are attached to a Neki branch through a sidecar.
+
+```bash
+# List external shards (supports --page and --per-page)
+pscale branch external-shard list <database> <branch> --org <org> --format json
+
+pscale branch external-shard show <database> <branch> <external-shard-id> --org <org> --format json
+
+# Connect to a Postgres server (port defaults to 5432; add --replica-* for a replica)
+pscale branch external-shard create <database> <branch> <name> --org <org> --format json \
+  --primary-host <host> --primary-database <dbname> --primary-user <user> --primary-password <password>
+
+# Connect to a PlanetScale Postgres branch in the same organization (ID from `pscale branch list`)
+pscale branch external-shard create <database> <branch> <name> --org <org> --format json \
+  --postgres-branch <postgres-branch-id>
+
+# Change the sidecar, rotate a password, or remove the replica connection
+pscale branch external-shard update <database> <branch> <external-shard-id> --org <org> --format json --replicas 1 --cluster-size PS-20E
+pscale branch external-shard update <database> <branch> <external-shard-id> --org <org> --format json --primary-password <password>
+pscale branch external-shard update <database> <branch> <external-shard-id> --org <org> --format json --remove-replica
+
+# Delete after explicit user approval
+pscale branch external-shard delete <database> <branch> <external-shard-id> --org <org> --format json --force
+```
+
+- `create` needs either `--postgres-branch` or the `--primary-*` flags. With `--postgres-branch`, PlanetScale creates a role for the external shard on that branch and deletes it with the shard; `--postgres-database` (default `postgres`) picks the database on that branch.
+- `--replicas` is the number of sidecar replicas (default 0), `--cluster-size` the external sidecar size (default `PS-10E`), and `--read-only` makes the primary sidecar read-only.
+- `update` sends only the flags you pass. Changing a connection's host, port, user, or database also requires its password. Size and replica changes are applied asynchronously.
+- Ask the user for connection passwords; do not invent credentials.
+- `delete` is destructive. Ask the user to approve the exact external shard before adding `--force`. The external Postgres database is not changed.
+
 ## Neki configuration profiles
 
 Use `pscale branch config-profile` to manage the infrastructure configuration shared by a set of Neki shards:
@@ -836,10 +963,11 @@ pscale branch config-profile list <database> <branch> --org <org> --format json
 pscale branch config-profile show <database> <branch> <profile> --org <org> --format json
 pscale branch config-profile default <database> <branch> --org <org> --format json
 
-# Create or update a profile
+# Create, duplicate, or update a profile
 pscale branch config-profile create <database> <branch> <profile> --org <org> --cluster-size <size> --replicas 2 --format json
 pscale branch config-profile create <database> <branch> <profile> --org <org> --read-only-replicas 2 --format json
 pscale branch config-profile create <database> <branch> <profile> --org <org> --min-storage 10737418240 --max-storage 107374182400 --storage-autoscaling --format json
+pscale branch config-profile duplicate <database> <branch> <profile> <new-name> --org <org> --format json
 pscale branch config-profile update <database> <branch> <profile> --org <org> --cluster-size <size> --replicas 2 --format json
 pscale branch config-profile update <database> <branch> <profile> --org <org> --read-only-replicas 0 --format json
 pscale branch config-profile update <database> <branch> <profile> --org <org> --parameters pgconf.max_connections=200 --format json
@@ -868,6 +996,7 @@ pscale branch config-profile delete <database> <branch> <profile> --org <org> --
 ```
 
 - Create and update flags are optional in the API request unless explicitly supplied. Repeat `--parameters namespace.name=value` to update multiple settings together.
+- `duplicate` creates a profile on the same branch with the source profile's settings and customized parameters. Other parameters use their current defaults.
 - `--read-only-replicas` sets the total number of read-only replicas per shard in the profile (0-8, excluding the primary and separate from `--replicas`). Creation defaults to zero; omit it on update to leave the count unchanged, or pass `--read-only-replicas 0` to remove them. Profile output includes `read_only_replicas`; change JSON includes that count and `previous_read_only_replicas`.
 - `--extensions` replaces the enabled extension set. Omit it to leave extensions unchanged, or pass `--extensions=` to disable all customer-managed extensions. Do not combine it with preload library parameters.
 - Storage flags are `--min-storage` and `--max-storage` in bytes, `--storage-autoscaling`, `--storage-iops`, and `--storage-throughput` (MiB/s). `list` and `show` include the current storage configuration.

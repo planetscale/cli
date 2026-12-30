@@ -376,6 +376,7 @@ func TestBranch_CreateCmdWithMajorVersion(t *testing.T) {
 			c.Assert(req.Region, qt.Equals, "us-east")
 			c.Assert(req.Organization, qt.Equals, org)
 			c.Assert(req.MajorVersion, qt.Equals, "17")
+			c.Assert(req.MinorVersion, qt.Equals, "")
 			c.Assert(req.ClusterName, qt.Equals, "PS_DEV")
 
 			return res, nil
@@ -433,6 +434,8 @@ func TestBranch_CreateCmdNekiOmitsDefaultClusterSize(t *testing.T) {
 			c.Assert(req.Organization, qt.Equals, org)
 			c.Assert(req.ParentBranch, qt.Equals, "main")
 			c.Assert(req.ClusterName, qt.Equals, "")
+			c.Assert(req.MajorVersion, qt.Equals, "18")
+			c.Assert(req.MinorVersion, qt.Equals, "3")
 
 			return res, nil
 		},
@@ -460,12 +463,49 @@ func TestBranch_CreateCmdNekiOmitsDefaultClusterSize(t *testing.T) {
 	}
 
 	cmd := CreateCmd(ch)
-	cmd.SetArgs([]string{db, branch, "--from", "main"})
+	cmd.SetArgs([]string{db, branch, "--from", "main", "--major-version", "18", "--minor-version", "3"})
 	err := cmd.Execute()
 
 	c.Assert(err, qt.IsNil)
 	c.Assert(svc.CreateFnInvoked, qt.IsTrue)
 	c.Assert(buf.String(), qt.JSONEquals, res)
+}
+
+func TestBranch_CreateCmdRejectsUnsupportedMinorVersion(t *testing.T) {
+	tests := []struct {
+		name string
+		kind ps.DatabaseEngine
+		args []string
+		want string
+	}{
+		{"missing major", ps.DatabaseEngineNeki, nil, "--major-version is required with --minor-version"},
+		{"PostgreSQL", ps.DatabaseEnginePostgres, []string{"--major-version", "18"}, "--minor-version is only supported for Neki branches"},
+		{"Vitess", ps.DatabaseEngineMySQL, []string{"--major-version", "18"}, "--minor-version is only supported for Neki branches"},
+		{"backup restore", ps.DatabaseEngineNeki, []string{"--major-version", "18", "--restore", "backup"}, `.*\[minor-version restore\].*`},
+		{"point-in-time restore", ps.DatabaseEngineNeki, []string{"--major-version", "18", "--restore-point", "2026-12-14T16:00:00Z"}, `.*\[minor-version restore-point\].*`},
+		{"seed data", ps.DatabaseEngineNeki, []string{"--major-version", "18", "--seed-data"}, `.*\[minor-version seed-data\].*`},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			c := qt.New(t)
+			format := printer.JSON
+			p := printer.NewPrinter(&format)
+			p.SetResourceOutput(&bytes.Buffer{})
+			cmd := CreateCmd(&cmdutil.Helper{
+				Config:  &config.Config{Organization: "planetscale"},
+				Printer: p,
+				Client: func() (*ps.Client, error) {
+					return &ps.Client{Databases: &mock.DatabaseService{
+						GetFn: func(context.Context, *ps.GetDatabaseRequest) (*ps.Database, error) {
+							return &ps.Database{Kind: tt.kind}, nil
+						},
+					}}, nil
+				},
+			})
+			cmd.SetArgs(append([]string{"db", "dev", "--minor-version", "3"}, tt.args...))
+			c.Assert(cmd.Execute(), qt.ErrorMatches, tt.want)
+		})
+	}
 }
 
 func TestBranch_CreateCmdNekiRespectsClusterSize(t *testing.T) {
@@ -1024,7 +1064,7 @@ func TestBranch_CreateCmdWithRestorePoint(t *testing.T) {
 	res := &ps.PostgresBranch{Name: branch}
 
 	backupSvc := &mock.BackupsService{
-		ListFn: func(ctx context.Context, req *ps.ListBackupsRequest) ([]*ps.Backup, error) {
+		ListFn: func(ctx context.Context, req *ps.ListBackupsRequest, _ ...ps.ListOption) ([]*ps.Backup, error) {
 			c.Assert(req.Organization, qt.Equals, org)
 			c.Assert(req.Database, qt.Equals, db)
 			c.Assert(req.Branch, qt.Equals, parentBranch)
@@ -1139,7 +1179,7 @@ func TestBranch_CreateCmdWithRestoreAndRestorePoint(t *testing.T) {
 	}
 
 	backupSvc := &mock.BackupsService{
-		ListFn: func(ctx context.Context, req *ps.ListBackupsRequest) ([]*ps.Backup, error) {
+		ListFn: func(ctx context.Context, req *ps.ListBackupsRequest, _ ...ps.ListOption) ([]*ps.Backup, error) {
 			c.Fatal("List should not be called when --restore is provided with --restore-point")
 			return nil, nil
 		},
@@ -1195,7 +1235,7 @@ func TestBranch_CreateCmdWithRestoreAndRestorePointWithoutFrom(t *testing.T) {
 	}
 
 	backupSvc := &mock.BackupsService{
-		ListFn: func(ctx context.Context, req *ps.ListBackupsRequest) ([]*ps.Backup, error) {
+		ListFn: func(ctx context.Context, req *ps.ListBackupsRequest, _ ...ps.ListOption) ([]*ps.Backup, error) {
 			c.Fatal("List should not be called when --restore is provided with --restore-point")
 			return nil, nil
 		},
@@ -1275,15 +1315,19 @@ func TestBranch_CreateCmdWithRestorePointMySQLError(t *testing.T) {
 	c.Assert(svc.CreateFnInvoked, qt.IsFalse)
 }
 
-func TestBranch_CreateCmdWithPostgresRestoreReplicas(t *testing.T) {
+func TestBranch_CreateCmdWithPostgresReplicas(t *testing.T) {
 	zero := 0
+	two := 2
 	tests := []struct {
 		name         string
 		args         []string
 		wantReplicas *int
+		wantBackupID string
 	}{
-		{name: "omitted", args: []string{"planetscale", "restored", "--restore", "backup-id"}},
-		{name: "explicit zero", args: []string{"planetscale", "restored", "--restore", "backup-id", "--replicas", "0"}, wantReplicas: &zero},
+		{name: "restore omitted", args: []string{"planetscale", "restored", "--restore", "backup-id"}, wantBackupID: "backup-id"},
+		{name: "restore explicit zero", args: []string{"planetscale", "restored", "--restore", "backup-id", "--replicas", "0"}, wantReplicas: &zero, wantBackupID: "backup-id"},
+		{name: "ordinary branch", args: []string{"planetscale", "development", "--replicas", "2"}, wantReplicas: &two},
+		{name: "ordinary explicit zero", args: []string{"planetscale", "development", "--replicas", "0"}, wantReplicas: &zero},
 	}
 
 	for _, tt := range tests {
@@ -1295,10 +1339,10 @@ func TestBranch_CreateCmdWithPostgresRestoreReplicas(t *testing.T) {
 			p := printer.NewPrinter(&format)
 			p.SetResourceOutput(&buf)
 
-			res := &ps.PostgresBranch{Name: "restored"}
+			res := &ps.PostgresBranch{Name: tt.args[1]}
 			svc := &mock.PostgresBranchesService{
 				CreateFn: func(ctx context.Context, req *ps.CreatePostgresBranchRequest) (*ps.PostgresBranch, error) {
-					c.Assert(req.BackupID, qt.Equals, "backup-id")
+					c.Assert(req.BackupID, qt.Equals, tt.wantBackupID)
 					if tt.wantReplicas == nil {
 						c.Assert(req.Replicas, qt.IsNil)
 					} else {
@@ -1327,26 +1371,6 @@ func TestBranch_CreateCmdWithPostgresRestoreReplicas(t *testing.T) {
 			c.Assert(cmd.Execute(), qt.IsNil)
 			c.Assert(svc.CreateFnInvoked, qt.IsTrue)
 			c.Assert(buf.String(), qt.JSONEquals, res)
-		})
-	}
-}
-
-func TestBranch_CreateCmdRejectsReplicasWithoutRestore(t *testing.T) {
-	tests := []struct {
-		name string
-		args []string
-	}{
-		{name: "ordinary branch", args: []string{"planetscale", "development", "--replicas", "2"}},
-		{name: "data branching", args: []string{"planetscale", "development", "--seed-data", "--replicas", "2"}},
-	}
-
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			c := qt.New(t)
-			cmd := CreateCmd(&cmdutil.Helper{})
-			cmd.SetArgs(tt.args)
-
-			c.Assert(cmd.Execute(), qt.ErrorMatches, ".*--replicas can only be used with a PostgreSQL backup restore or point-in-time recovery.*")
 		})
 	}
 }
@@ -1483,7 +1507,7 @@ func TestBranch_CreateCmdNekiRestorePointWithSizes(t *testing.T) {
 	res := &ps.PostgresBranch{Name: branch}
 
 	backupSvc := &mock.BackupsService{
-		ListFn: func(ctx context.Context, req *ps.ListBackupsRequest) ([]*ps.Backup, error) {
+		ListFn: func(ctx context.Context, req *ps.ListBackupsRequest, _ ...ps.ListOption) ([]*ps.Backup, error) {
 			c.Assert(req.Organization, qt.Equals, org)
 			c.Assert(req.Database, qt.Equals, db)
 			c.Assert(req.Branch, qt.Equals, parentBranch)

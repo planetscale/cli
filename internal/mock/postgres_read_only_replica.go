@@ -24,6 +24,9 @@ type PostgresDedicatedReadReplicasService struct {
 
 	DetachFn        func(context.Context, *ps.DetachPostgresDedicatedReadReplicaRequest) (*ps.PostgresBranch, error)
 	DetachFnInvoked bool
+
+	UpgradeFn        func(context.Context, *ps.UpgradePostgresDedicatedReadReplicaRequest) (*ps.PostgresBranch, error)
+	UpgradeFnInvoked bool
 }
 
 // PostgresReadOnlyReplicasService is the former name for PostgresDedicatedReadReplicasService.
@@ -58,4 +61,9 @@ func (s *PostgresDedicatedReadReplicasService) Delete(ctx context.Context, req *
 func (s *PostgresDedicatedReadReplicasService) Detach(ctx context.Context, req *ps.DetachPostgresDedicatedReadReplicaRequest) (*ps.PostgresBranch, error) {
 	s.DetachFnInvoked = true
 	return s.DetachFn(ctx, req)
+}
+
+func (s *PostgresDedicatedReadReplicasService) Upgrade(ctx context.Context, req *ps.UpgradePostgresDedicatedReadReplicaRequest) (*ps.PostgresBranch, error) {
+	s.UpgradeFnInvoked = true
+	return s.UpgradeFn(ctx, req)
 }

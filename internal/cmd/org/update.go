@@ -14,11 +14,12 @@ import (
 
 func UpdateCmd(ch *cmdutil.Helper) *cobra.Command {
 	var flags struct {
-		billingEmail       string
-		idpManagedRoles    bool
-		idpSSOManagedRoles bool
-		spendAlert         bool
-		spendAlertAmount   int64
+		billingEmail                              string
+		idpManagedRoles                           bool
+		idpSSOManagedRoles                        bool
+		spendAlert                                bool
+		spendAlertAmount                          int64
+		multipleAdminsRequiredForDatabaseDeletion bool
 	}
 
 	cmd := &cobra.Command{
@@ -58,11 +59,16 @@ func UpdateCmd(ch *cmdutil.Helper) *cobra.Command {
 				changed = true
 			}
 
+			if cmd.Flags().Changed("multiple-admins-required-for-database-deletion") {
+				req.MultipleAdminsRequiredForDatabaseDeletion = &flags.multipleAdminsRequiredForDatabaseDeletion
+				changed = true
+			}
+
 			if cmd.Flags().Changed("spend-alert") || cmd.Flags().Changed("spend-alert-amount") {
 				changed = true
 			}
 			if !changed {
-				return fmt.Errorf("at least one of --billing-email, --idp-managed-roles, --idp-sso-managed-roles, --spend-alert, or --spend-alert-amount must be provided")
+				return fmt.Errorf("at least one of --billing-email, --idp-managed-roles, --idp-sso-managed-roles, --multiple-admins-required-for-database-deletion, --spend-alert, or --spend-alert-amount must be provided")
 			}
 
 			client, err := ch.Client()
@@ -101,6 +107,7 @@ func UpdateCmd(ch *cmdutil.Helper) *cobra.Command {
 	cmd.Flags().BoolVar(&flags.idpSSOManagedRoles, "idp-sso-managed-roles", false, "Whether the identity provider manages organization roles through SSO")
 	cmd.Flags().BoolVar(&flags.spendAlert, "spend-alert", false, "Enable or disable billing spend alerts")
 	cmd.Flags().Int64Var(&flags.spendAlertAmount, "spend-alert-amount", 0, "Monthly spend amount that triggers spend alerts")
+	cmd.Flags().BoolVar(&flags.multipleAdminsRequiredForDatabaseDeletion, "multiple-admins-required-for-database-deletion", false, "Require approval from two admins to delete any database in the organization")
 
 	return cmd
 }
@@ -160,12 +167,13 @@ func spendAlertAmount(org *ps.Organization) (int64, error) {
 }
 
 type organizationUpdate struct {
-	Name               string `header:"name" json:"name"`
-	BillingEmail       string `header:"billing_email" json:"billing_email"`
-	IDPManagedRoles    bool   `header:"idp_managed_roles" json:"idp_managed_roles"`
-	IDPSSOManagedRoles bool   `header:"idp_sso_managed_roles" json:"idp_sso_managed_roles"`
-	SpendAlert         bool   `header:"spend_alert" json:"spend_alert"`
-	SpendAlertAmount   string `header:"spend_alert_amount" json:"spend_alert_amount"`
+	Name                                      string `header:"name" json:"name"`
+	BillingEmail                              string `header:"billing_email" json:"billing_email"`
+	IDPManagedRoles                           bool   `header:"idp_managed_roles" json:"idp_managed_roles"`
+	IDPSSOManagedRoles                        bool   `header:"idp_sso_managed_roles" json:"idp_sso_managed_roles"`
+	SpendAlert                                bool   `header:"spend_alert" json:"spend_alert"`
+	SpendAlertAmount                          string `header:"spend_alert_amount" json:"spend_alert_amount"`
+	MultipleAdminsRequiredForDatabaseDeletion bool   `header:"multiple_admins_required_for_database_deletion" json:"multiple_admins_required_for_database_deletion"`
 
 	orig *ps.Organization
 }
@@ -178,7 +186,8 @@ func toOrganizationUpdate(org *ps.Organization) *organizationUpdate {
 		IDPSSOManagedRoles: org.IDPSSOManagedRoles,
 		SpendAlert:         org.InvoiceBudgetAlerts,
 		SpendAlertAmount:   string(org.InvoiceBudgetAmount),
-		orig:               org,
+		MultipleAdminsRequiredForDatabaseDeletion: org.MultipleAdminsRequiredForDatabaseDeletion,
+		orig: org,
 	}
 }
 

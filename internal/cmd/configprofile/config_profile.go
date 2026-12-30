@@ -19,7 +19,7 @@ func ConfigProfileCmd(ch *cmdutil.Helper) *cobra.Command {
 		Long:  "Manage configuration profiles for a Neki database branch.\n\nThis command is only supported for Neki databases.",
 	}
 	cmd.AddCommand(
-		ChangesCmd(ch), CreateCmd(ch), DefaultCmd(ch), DeleteCmd(ch), ExtensionsCmd(ch),
+		ChangesCmd(ch), CreateCmd(ch), DefaultCmd(ch), DeleteCmd(ch), DuplicateCmd(ch), ExtensionsCmd(ch),
 		ListCmd(ch), MaintenanceCmd(ch), ParametersCmd(ch), SetDefaultCmd(ch), ShowCmd(ch), UpdateCmd(ch),
 	)
 	return cmd

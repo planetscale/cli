@@ -57,6 +57,7 @@ func buildSQLiteFromDump(ctx context.Context, dumpPath, sqlitePath string) error
 	}
 
 	if err := loadSQLiteDumpChunked(ctx, sqlite3, dumpPath, sqlitePath, defaultSQLiteChunkBytes); err != nil {
+		_ = os.RemoveAll(sqlitePath)
 		return err
 	}
 	return writeSQLiteSourceMeta(dumpPath, sqlitePath)
@@ -116,7 +117,7 @@ func sqliteHasTables(sqlitePath string) bool {
 	if err != nil {
 		return false
 	}
-	out, err := execabs.Command(sqlite3, sqlitePath, "SELECT 1 FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%' LIMIT 1;").CombinedOutput()
+	out, err := execabs.Command(sqlite3, sqliteCLIArgs(sqlitePath, "SELECT 1 FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%' LIMIT 1;")...).CombinedOutput()
 	if err != nil {
 		return false
 	}
@@ -144,28 +145,52 @@ func loadSQLiteDumpChunked(ctx context.Context, sqlite3, dumpPath, sqlitePath st
 		chunkSize  int64
 		lineNo     int
 		totalLines int
+		scanner    sqliteDumpScanner
 	)
+	defer func() {
+		if chunkFile != nil {
+			_ = chunkFile.Close()
+		}
+	}()
 
 	flushChunk := func() error {
 		if chunkFile == nil {
 			return nil
 		}
+		if _, err := chunkFile.WriteString("\nCOMMIT;\n"); err != nil {
+			_ = chunkFile.Close()
+			chunkFile = nil
+			return err
+		}
 		if err := chunkFile.Close(); err != nil {
+			chunkFile = nil
 			return err
 		}
 		chunkFile = nil
 
-		readPath := strings.ReplaceAll(chunkPath, "'", "''")
-		cmd := execabs.CommandContext(ctx, sqlite3, sqliteCLIArgs(sqlitePath, fmt.Sprintf(".read %s", readPath))...)
+		// Each chunk is a new sqlite3 process fed via stdin so -safe mode can
+		// stay enabled (safe mode disallows .read). sqlite3 .dump wraps the
+		// whole file in BEGIN TRANSACTION ... COMMIT, so we strip dump-level
+		// txn control and wrap each chunk in its own transaction.
+		in, err := os.Open(chunkPath)
+		if err != nil {
+			return err
+		}
+		defer in.Close()
+
+		cmd := execabs.CommandContext(ctx, sqlite3, sqliteCLIArgs(sqlitePath)...)
 		var stderr bytes.Buffer
+		cmd.Stdin = in
 		cmd.Stdout = io.Discard
 		cmd.Stderr = &stderr
-		if err := cmd.Run(); err != nil {
+		runErr := cmd.Run()
+		_ = in.Close()
+		if runErr != nil {
 			return fmt.Errorf(
 				"sqlite3 chunk %d (through line %d): %w: %s",
 				chunkIdx,
 				lineNo,
-				err,
+				runErr,
 				truncateLoadError(stderr.String(), 2048),
 			)
 		}
@@ -179,6 +204,10 @@ func loadSQLiteDumpChunked(ctx context.Context, sqlite3, dumpPath, sqlitePath st
 		if err != nil {
 			return err
 		}
+		if _, err := f.WriteString("PRAGMA foreign_keys=OFF;\nBEGIN TRANSACTION;\n"); err != nil {
+			_ = f.Close()
+			return err
+		}
 		chunkFile = f
 		chunkSize = 0
 		return nil
@@ -189,6 +218,18 @@ func loadSQLiteDumpChunked(ctx context.Context, sqlite3, dumpPath, sqlitePath st
 		if len(line) > 0 {
 			lineNo++
 			totalLines++
+			if scanner.atStatementStart() {
+				if isSQLiteDotCommand(line) {
+					return fmt.Errorf("sqlite dump contains unsupported dot-command (line %d): remove client directives from the dump and retry", lineNo)
+				}
+				switch dumpTxnControl(line) {
+				case "ROLLBACK":
+					return fmt.Errorf("sqlite dump contains ROLLBACK (line %d): the export was produced from a database that encountered errors; re-export a consistent dump and retry", lineNo)
+				case "BEGIN", "COMMIT":
+					continue
+				}
+			}
+			scanner.scanLine(line)
 			if chunkFile == nil {
 				if err := startChunk(); err != nil {
 					return err
@@ -198,7 +239,7 @@ func loadSQLiteDumpChunked(ctx context.Context, sqlite3, dumpPath, sqlitePath st
 				return werr
 			}
 			chunkSize += int64(len(line))
-			if chunkSize >= chunkBytes && lineEndsSQLStatement(line) {
+			if chunkSize >= chunkBytes && scanner.atStatementStart() && lineEndsSQLStatement(line) {
 				if err := flushChunk(); err != nil {
 					return err
 				}
@@ -221,6 +262,98 @@ func loadSQLiteDumpChunked(ctx context.Context, sqlite3, dumpPath, sqlitePath st
 	return nil
 }
 
+type sqliteDumpScanner struct {
+	inSingle       bool
+	inDouble       bool
+	inBacktick     bool
+	inBracket      bool
+	inBlockComment bool
+	inStmt         bool
+}
+
+func (s *sqliteDumpScanner) atStatementStart() bool {
+	return !s.inSingle && !s.inDouble && !s.inBacktick && !s.inBracket && !s.inBlockComment && !s.inStmt
+}
+
+func (s *sqliteDumpScanner) scanLine(line []byte) {
+	for i := 0; i < len(line); i++ {
+		c := line[i]
+		switch {
+		case s.inSingle:
+			if c == '\'' {
+				if i+1 < len(line) && line[i+1] == '\'' {
+					i++
+					continue
+				}
+				s.inSingle = false
+			}
+		case s.inDouble:
+			if c == '"' {
+				if i+1 < len(line) && line[i+1] == '"' {
+					i++
+					continue
+				}
+				s.inDouble = false
+			}
+		case s.inBacktick:
+			if c == '`' {
+				if i+1 < len(line) && line[i+1] == '`' {
+					i++
+					continue
+				}
+				s.inBacktick = false
+			}
+		case s.inBracket:
+			if c == ']' {
+				s.inBracket = false
+			}
+		case s.inBlockComment:
+			if c == '*' && i+1 < len(line) && line[i+1] == '/' {
+				s.inBlockComment = false
+				i++
+			}
+		default:
+			switch c {
+			case ' ', '\t', '\r', '\n':
+				continue
+			case '-':
+				if i+1 < len(line) && line[i+1] == '-' {
+					return
+				}
+				s.inStmt = true
+			case '/':
+				if i+1 < len(line) && line[i+1] == '*' {
+					s.inBlockComment = true
+					i++
+					continue
+				}
+				s.inStmt = true
+			case '\'':
+				s.inSingle = true
+				s.inStmt = true
+			case '"':
+				s.inDouble = true
+				s.inStmt = true
+			case '`':
+				s.inBacktick = true
+				s.inStmt = true
+			case '[':
+				s.inBracket = true
+				s.inStmt = true
+			case ';':
+				s.inStmt = false
+			default:
+				s.inStmt = true
+			}
+		}
+	}
+}
+
+func isSQLiteDotCommand(line []byte) bool {
+	s := strings.TrimSpace(strings.TrimPrefix(string(line), "\ufeff"))
+	return strings.HasPrefix(s, ".")
+}
+
 func truncateLoadError(msg string, max int) string {
 	msg = strings.TrimSpace(msg)
 	if len(msg) <= max {
@@ -240,7 +373,71 @@ func lineEndsSQLStatement(line []byte) bool {
 }
 
 func sqlEndsWithSemicolon(s string) bool {
+	end := sqlSemicolonIndex(s)
+	if end < 0 {
+		return false
+	}
+	rest := strings.TrimSpace(s[end+1:])
+	return rest == "" || strings.HasPrefix(rest, "--")
+}
+
+// dumpTxnControl reports dump-level transaction statements that must not be
+// executed across chunked sqlite3 processes. Values are "BEGIN", "COMMIT",
+// "ROLLBACK", or "". Quote-aware: INSERT values that merely contain these
+// words are ignored. END is not treated as COMMIT so CREATE TRIGGER bodies
+// are left intact.
+func dumpTxnControl(line []byte) string {
+	s := strings.TrimSpace(string(line))
+	if s == "" || strings.HasPrefix(s, "--") {
+		return ""
+	}
+	end := sqlSemicolonIndex(s)
+	if end < 0 {
+		return ""
+	}
+	rest := strings.TrimSpace(s[end+1:])
+	if rest != "" && !strings.HasPrefix(rest, "--") {
+		return ""
+	}
+	return txnControlKind(strings.TrimSpace(s[:end]))
+}
+
+func txnControlKind(stmt string) string {
+	fields := strings.Fields(strings.ToUpper(stmt))
+	if len(fields) == 0 {
+		return ""
+	}
+	switch fields[0] {
+	case "BEGIN":
+		for _, f := range fields[1:] {
+			switch f {
+			case "DEFERRED", "IMMEDIATE", "EXCLUSIVE", "TRANSACTION":
+			default:
+				return ""
+			}
+		}
+		return "BEGIN"
+	case "COMMIT":
+		if len(fields) == 1 || (len(fields) == 2 && fields[1] == "TRANSACTION") {
+			return "COMMIT"
+		}
+		return ""
+	case "ROLLBACK":
+		if len(fields) >= 2 && fields[1] == "TO" {
+			return ""
+		}
+		if len(fields) == 1 || (len(fields) == 2 && fields[1] == "TRANSACTION") {
+			return "ROLLBACK"
+		}
+		return ""
+	}
+	return ""
+}
+
+// sqlSemicolonIndex returns the last semicolon outside quotes and comments, or -1.
+func sqlSemicolonIndex(s string) int {
 	inSingle := false
+	end := -1
 	for i := 0; i < len(s); i++ {
 		c := s[i]
 		if c == '\'' {
@@ -251,9 +448,12 @@ func sqlEndsWithSemicolon(s string) bool {
 			inSingle = !inSingle
 			continue
 		}
-		if c == ';' && !inSingle && strings.TrimSpace(s[i+1:]) == "" {
-			return true
+		if !inSingle && c == '-' && i+1 < len(s) && s[i+1] == '-' {
+			break
+		}
+		if c == ';' && !inSingle {
+			end = i
 		}
 	}
-	return false
+	return end
 }

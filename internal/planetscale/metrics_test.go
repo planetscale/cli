@@ -20,6 +20,8 @@ func TestMetrics_GetSeries(t *testing.T) {
 		c.Assert(query.Get("period"), qt.Equals, "1h")
 		c.Assert(query.Get("steps"), qt.Equals, "60")
 		c.Assert(query.Get("tablet_type"), qt.Equals, "replica")
+		c.Assert(query.Get("shard_config_profile"), qt.Equals, "default")
+		c.Assert(query.Get("router"), qt.Equals, "analytics")
 		c.Assert(query["pods[]"], qt.DeepEquals, []string{"pod-1", "pod-2"})
 		c.Assert(query["query_ids[]"], qt.DeepEquals, []string{"abc-main"})
 		c.Assert(query.Get("q"), qt.Equals, "checkout")
@@ -55,6 +57,9 @@ func TestMetrics_GetSeries(t *testing.T) {
 		Pods:         []string{"pod-1", "pod-2"},
 		QueryIDs:     []string{"abc-main"},
 		Search:       "checkout",
+
+		ConfigurationProfile: "default",
+		Router:               "analytics",
 	})
 	c.Assert(err, qt.IsNil)
 	c.Assert(series.Type, qt.Equals, "MetricSeries")
@@ -72,6 +77,7 @@ func TestMetrics_GetInstant(t *testing.T) {
 		query := r.URL.Query()
 		c.Assert(query["metrics[]"], qt.DeepEquals, []string{"planetscale_volume_usage_percentage"})
 		c.Assert(query.Get("role"), qt.Equals, "primary")
+		c.Assert(query.Get("shard_config_profile"), qt.Equals, "default")
 
 		_, err := w.Write([]byte(`{
 			"type":"InstantMetrics",
@@ -95,6 +101,8 @@ func TestMetrics_GetInstant(t *testing.T) {
 		Branch:       "main",
 		Metrics:      []string{"planetscale_volume_usage_percentage"},
 		Role:         "primary",
+
+		ConfigurationProfile: "default",
 	})
 	c.Assert(err, qt.IsNil)
 	c.Assert(metrics.Type, qt.Equals, "InstantMetrics")

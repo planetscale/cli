@@ -13,6 +13,11 @@ import (
 
 // ListCmd is the command for listing deploy requests.
 func ListCmd(ch *cmdutil.Helper) *cobra.Command {
+	var flags struct {
+		page    int
+		perPage int
+	}
+
 	cmd := &cobra.Command{
 		Use:     "list <database>",
 		Short:   "List all deploy requests for a database",
@@ -47,7 +52,10 @@ func ListCmd(ch *cmdutil.Helper) *cobra.Command {
 			deployRequests, err := client.DeployRequests.List(ctx, &planetscale.ListDeployRequestsRequest{
 				Organization: ch.Config.Organization,
 				Database:     database,
-			})
+			},
+				planetscale.WithPage(flags.page),
+				planetscale.WithPerPage(flags.perPage),
+			)
 			if err != nil {
 				switch cmdutil.ErrCode(err) {
 				case planetscale.ErrNotFound:
@@ -60,7 +68,11 @@ func ListCmd(ch *cmdutil.Helper) *cobra.Command {
 			end()
 
 			if len(deployRequests) == 0 && ch.Printer.Format() == printer.Human {
-				ch.Printer.Printf("No deploy requests exist for %s.\n", printer.BoldBlue(database))
+				if flags.page > 0 {
+					ch.Printer.Println("No deploy requests found on this page.")
+				} else {
+					ch.Printer.Printf("No deploy requests exist for %s.\n", printer.BoldBlue(database))
+				}
 				return nil
 			}
 
@@ -70,6 +82,8 @@ func ListCmd(ch *cmdutil.Helper) *cobra.Command {
 	}
 
 	cmd.Flags().BoolP("web", "w", false, "Open in your web browser")
+	cmd.Flags().IntVar(&flags.page, "page", 0, "Page number to fetch")
+	cmd.Flags().IntVar(&flags.perPage, "per-page", 100, "Number of results per page")
 
 	return cmd
 }

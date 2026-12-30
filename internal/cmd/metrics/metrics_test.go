@@ -59,13 +59,15 @@ func TestShowCmd_JSONPreservesSeries(t *testing.T) {
 			c.Assert(req.Metrics, qt.DeepEquals, []string{"queries", "latency_p99"})
 			c.Assert(req.Period, qt.Equals, "1h")
 			c.Assert(req.Role, qt.Equals, "primary")
+			c.Assert(req.ConfigurationProfile, qt.Equals, "default")
+			c.Assert(req.Router, qt.Equals, "analytics")
 			return sampleSeries(), nil
 		},
 	}
 
 	var buf bytes.Buffer
 	cmd := ShowCmd(metricsTestHelper(&buf, printer.JSON, &ps.Client{Metrics: service}))
-	cmd.SetArgs([]string{"mydb", "main", "--metric", "queries,latency_p99", "--period", "1h", "--role", "primary"})
+	cmd.SetArgs([]string{"mydb", "main", "--metric", "queries,latency_p99", "--period", "1h", "--role", "primary", "--config-profile", "default", "--router", "analytics"})
 	c.Assert(cmd.Execute(), qt.IsNil)
 	c.Assert(service.GetSeriesFnInvoked, qt.IsTrue)
 
@@ -200,13 +202,14 @@ func TestInstantCmd_HumanFormatsValues(t *testing.T) {
 	service := &mock.MetricsService{
 		GetInstantFn: func(ctx context.Context, req *ps.GetInstantMetricsRequest) (*ps.InstantMetrics, error) {
 			c.Assert(req.Role, qt.Equals, "primary")
+			c.Assert(req.ConfigurationProfile, qt.Equals, "default")
 			return sampleInstantMetrics(), nil
 		},
 	}
 
 	var buf bytes.Buffer
 	cmd := InstantCmd(metricsTestHelper(&buf, printer.Human, &ps.Client{Metrics: service}))
-	cmd.SetArgs([]string{"mydb", "main", "--metric", "planetscale_volume_usage_percentage", "--role", "primary"})
+	cmd.SetArgs([]string{"mydb", "main", "--metric", "planetscale_volume_usage_percentage", "--role", "primary", "--config-profile", "default"})
 	c.Assert(cmd.Execute(), qt.IsNil)
 
 	output := buf.String()

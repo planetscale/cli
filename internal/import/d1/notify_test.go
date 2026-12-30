@@ -291,6 +291,14 @@ func TestPostImportNotification_UsesInternalRoute(t *testing.T) {
 	}
 }
 
+func TestFormatNotifyError_Canceled(t *testing.T) {
+	got := formatNotifyError(context.Canceled, nil)
+	want := "[IMPORT_FAILED] import cancelled by interrupt"
+	if got != want {
+		t.Fatalf("formatNotifyError() = %q, want %q", got, want)
+	}
+}
+
 func TestFormatNotifyError_MigrationError(t *testing.T) {
 	err := fmt.Errorf("pgloader table team_members: %w", newMigrationError(
 		ErrCodeImportFailed,

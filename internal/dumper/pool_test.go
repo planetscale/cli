@@ -6,23 +6,15 @@ import (
 	"time"
 
 	qt "github.com/frankban/quicktest"
-	"github.com/xelabs/go-mysqlstack/driver"
-	"github.com/xelabs/go-mysqlstack/sqlparser/depends/sqltypes"
-
-	"github.com/xelabs/go-mysqlstack/xlog"
 	"go.uber.org/zap/zaptest"
+	"vitess.io/vitess/go/sqltypes"
 )
 
 func TestPool(t *testing.T) {
 	c := qt.New(t)
 
-	log := xlog.NewStdLog(xlog.Level(xlog.INFO))
-	fakedbs := driver.NewTestHandler(log)
-	server, err := driver.MockMysqlServer(log, fakedbs)
-	c.Assert(err, qt.IsNil)
-	c.Cleanup(func() { server.Close() })
-
-	address := server.Addr()
+	fakedbs := newMockMySQLHandler()
+	address := startMockMySQLServer(t, fakedbs)
 
 	// fakedbs.
 	{
@@ -51,8 +43,10 @@ func TestPool(t *testing.T) {
 
 					_, err = conn.Fetch("select 1")
 					c.Assert(err, qt.IsNil)
-					_, err = conn.StreamFetch("select 1")
+
+					rows, err := conn.StreamFetch("select 1")
 					c.Assert(err, qt.IsNil)
+					c.Assert(rows.Close(), qt.IsNil)
 
 					pool.Put(conn)
 				}
@@ -76,8 +70,9 @@ func TestPool(t *testing.T) {
 					_, err = conn.Fetch("select 2")
 					c.Assert(err, qt.IsNil)
 
-					_, err = conn.StreamFetch("select 1")
+					rows, err := conn.StreamFetch("select 1")
 					c.Assert(err, qt.IsNil)
+					c.Assert(rows.Close(), qt.IsNil)
 
 					pool.Put(conn)
 				}
@@ -88,7 +83,6 @@ func TestPool(t *testing.T) {
 	time.Sleep(time.Second)
 	close(ch1)
 	close(ch2)
-	pool.Close()
-
 	wg.Wait()
+	pool.Close()
 }

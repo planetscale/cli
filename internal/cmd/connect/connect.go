@@ -172,7 +172,7 @@ argument:
 
 			errCh := make(chan error, 1)
 			go func() {
-				errCh <- proxy.Serve(l, authMethod)
+				errCh <- proxyutil.ConnectionError(proxy.Serve(l, authMethod))
 			}()
 
 			go func() {

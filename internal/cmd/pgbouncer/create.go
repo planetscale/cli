@@ -16,6 +16,7 @@ func CreateCmd(ch *cmdutil.Helper) *cobra.Command {
 		target          string
 		size            string
 		replicasPerCell int
+		replicasPerZone []string
 	}
 
 	cmd := &cobra.Command{
@@ -25,13 +26,19 @@ func CreateCmd(ch *cmdutil.Helper) *cobra.Command {
 
 Target must be one of: primary, replica, replica_az_affinity.
 Size is a PgBouncer SKU name (for example PGB_10). If omitted, the API picks
-a default size. Name is optional and auto-generated when omitted (max 12
-characters; "primary" and "replica" are reserved).`,
+a default size. Use --replicas-per-zone to run a different number of
+replicas in some availability zones. Name is optional and auto-generated when
+omitted (max 12 characters; "primary" and "replica" are reserved).`,
 		Args: cmdutil.RequiredArgs("database", "branch"),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			ctx := cmd.Context()
 			database := args[0]
 			branch := args[1]
+
+			replicasPerZone, err := parseReplicasPerZone(flags.replicasPerZone)
+			if err != nil {
+				return err
+			}
 
 			client, err := ch.Client()
 			if err != nil {
@@ -43,12 +50,13 @@ characters; "primary" and "replica" are reserved).`,
 			}
 
 			req := &ps.CreatePostgresBouncerRequest{
-				Organization: ch.Config.Organization,
-				Database:     database,
-				Branch:       branch,
-				Name:         flags.name,
-				Target:       flags.target,
-				BouncerSize:  flags.size,
+				Organization:    ch.Config.Organization,
+				Database:        database,
+				Branch:          branch,
+				Name:            flags.name,
+				Target:          flags.target,
+				BouncerSize:     flags.size,
+				ReplicasPerZone: replicasPerZone,
 			}
 			if cmd.Flags().Changed("replicas-per-cell") {
 				req.ReplicasPerCell = &flags.replicasPerCell
@@ -77,6 +85,7 @@ characters; "primary" and "replica" are reserved).`,
 	cmd.Flags().StringVar(&flags.target, "target", "", "Traffic target: primary, replica, or replica_az_affinity (required)")
 	cmd.Flags().StringVar(&flags.size, "size", "", "PgBouncer size SKU (e.g. PGB_10)")
 	cmd.Flags().IntVar(&flags.replicasPerCell, "replicas-per-cell", 1, "Number of replica servers per cell")
+	cmd.Flags().StringArrayVar(&flags.replicasPerZone, "replicas-per-zone", nil, replicasPerZoneFlagHelp)
 
 	cmd.MarkFlagRequired("target") // nolint:errcheck
 

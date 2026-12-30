@@ -70,14 +70,14 @@ type Workflow struct {
 	SourceKeyspace string `header:"source keyspace"`
 	TargetKeyspace string `header:"target keyspace"`
 
-	CreatedAt int64 `header:"created_at,timestamp(ms|utc|human)" json:"created_at"`
+	CreatedAt int64 `header:"created_at,timestamp(ms|utc|RFC3339)" json:"created_at"`
 
 	CopyDuration int64 `header:"copy duration,unixduration"`
 	Duration     int64 `header:"total duration,unixduration" json:"duration"`
 
 	TrafficServing string `header:"traffic serving"`
 
-	FinishedAt *int64 `header:"finished at,timestamp(ms|utc|human)" json:"finished_at"`
+	FinishedAt *int64 `header:"finished at,timestamp(ms|utc|RFC3339)" json:"finished_at"`
 
 	orig *ps.Workflow
 }

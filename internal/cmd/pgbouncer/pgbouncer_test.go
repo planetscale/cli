@@ -148,6 +148,7 @@ func TestPgBouncer_CreateCmd(t *testing.T) {
 			c.Assert(req.BouncerSize, qt.Equals, "PGB_10")
 			c.Assert(req.ReplicasPerCell, qt.IsNotNil)
 			c.Assert(*req.ReplicasPerCell, qt.Equals, 2)
+			c.Assert(req.ReplicasPerZone, qt.IsNil)
 			return bouncer, nil
 		},
 	}
@@ -303,6 +304,7 @@ func TestPgBouncer_ResizeCmd(t *testing.T) {
 			c.Assert(req.ReplicasPerCell, qt.IsNotNil)
 			c.Assert(*req.ReplicasPerCell, qt.Equals, 2)
 			c.Assert(req.Parameters["pgbouncer"]["default_pool_size"], qt.Equals, "100")
+			c.Assert(req.ReplicasPerZone, qt.IsNil)
 			return resize, nil
 		},
 	}
@@ -319,16 +321,6 @@ func TestPgBouncer_ResizeCmd(t *testing.T) {
 	c.Assert(err, qt.IsNil)
 	c.Assert(svc.ResizeFnInvoked, qt.IsTrue)
 	c.Assert(buf.String(), qt.JSONEquals, &PgBouncerResize{orig: resize})
-}
-
-func TestPgBouncer_ResizeCmd_RequiresChange(t *testing.T) {
-	c := qt.New(t)
-
-	cmd := ResizeCmd(testHelper("planetscale", &mock.DatabaseService{}, &mock.PostgresBouncersService{}, printer.JSON, &bytes.Buffer{}))
-	cmd.SetArgs([]string{"mydb", "main", "read-pool"})
-	err := cmd.Execute()
-
-	c.Assert(err, qt.ErrorMatches, `(?s).*nothing to change.*`)
 }
 
 func TestPgBouncer_ResizeStatusCmd(t *testing.T) {
@@ -433,4 +425,184 @@ func TestPgBouncer_ResizeCmd_NoChange(t *testing.T) {
 		"database": db,
 		"branch":   branch,
 	})
+}
+
+func TestPgBouncer_CreateCmd_ReplicasPerZone(t *testing.T) {
+	c := qt.New(t)
+
+	dbSvc := &mock.DatabaseService{
+		GetFn: func(ctx context.Context, req *ps.GetDatabaseRequest) (*ps.Database, error) {
+			return postgresDB("mydb"), nil
+		},
+	}
+	svc := &mock.PostgresBouncersService{
+		CreateFn: func(ctx context.Context, req *ps.CreatePostgresBouncerRequest) (*ps.PostgresBouncer, error) {
+			c.Assert(req.ReplicasPerZone, qt.IsNotNil)
+			c.Assert(*req.ReplicasPerZone, qt.DeepEquals, []ps.PostgresBouncerZoneReplicas{
+				{Zone: "us-west-2c", Replicas: 1},
+				{Zone: "us-west-2a", Replicas: 4},
+			})
+			return testBouncer(), nil
+		},
+	}
+
+	cmd := CreateCmd(testHelper("planetscale", dbSvc, svc, printer.JSON, &bytes.Buffer{}))
+	cmd.SetArgs([]string{
+		"mydb", "main",
+		"--target", "replica",
+		"--replicas-per-zone", "us-west-2c=1",
+		"--replicas-per-zone", "us-west-2a=4",
+	})
+	err := cmd.Execute()
+
+	c.Assert(err, qt.IsNil)
+	c.Assert(svc.CreateFnInvoked, qt.IsTrue)
+}
+
+func TestPgBouncer_ResizeCmd_ReplicasPerZone(t *testing.T) {
+	entries := []ps.PostgresBouncerZoneReplicas{
+		{Zone: "us-west-2a", Replicas: 3},
+		{Zone: "us-west-2b", Replicas: 2},
+	}
+
+	tests := []struct {
+		name string
+		args []string
+		want *[]ps.PostgresBouncerZoneReplicas
+	}{
+		{
+			name: "set",
+			args: []string{"--replicas-per-zone", "us-west-2a=3", "--replicas-per-zone", "us-west-2b=2"},
+			want: &entries,
+		},
+		{
+			name: "clear",
+			args: []string{"--clear-replicas-per-zone"},
+			want: &[]ps.PostgresBouncerZoneReplicas{},
+		},
+		{
+			name: "clear false",
+			args: []string{"--clear-replicas-per-zone=false", "--size", "PGB_10"},
+			want: nil,
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			c := qt.New(t)
+
+			dbSvc := &mock.DatabaseService{
+				GetFn: func(ctx context.Context, req *ps.GetDatabaseRequest) (*ps.Database, error) {
+					return postgresDB("mydb"), nil
+				},
+			}
+			svc := &mock.PostgresBouncersService{
+				ResizeFn: func(ctx context.Context, req *ps.ResizePostgresBouncerRequest) (*ps.PostgresBouncerResizeRequest, error) {
+					c.Assert(req.ReplicasPerZone, qt.DeepEquals, tt.want)
+					return testResize(), nil
+				},
+			}
+
+			cmd := ResizeCmd(testHelper("planetscale", dbSvc, svc, printer.JSON, &bytes.Buffer{}))
+			cmd.SetArgs(append([]string{"mydb", "main", "read-pool"}, tt.args...))
+			err := cmd.Execute()
+
+			c.Assert(err, qt.IsNil)
+			c.Assert(svc.ResizeFnInvoked, qt.IsTrue)
+		})
+	}
+}
+
+func TestPgBouncer_ResizeCmd_Rejected(t *testing.T) {
+	tests := []struct {
+		name string
+		args []string
+		err  string
+	}{
+		{name: "no flags", args: nil, err: `(?s).*nothing to change.*`},
+		{name: "clear false alone", args: []string{"--clear-replicas-per-zone=false"}, err: `(?s).*nothing to change.*`},
+		{name: "set and clear", args: []string{"--replicas-per-zone", "us-west-2a=3", "--clear-replicas-per-zone"}, err: `(?s).*none of the others can be.*`},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			c := qt.New(t)
+
+			svc := &mock.PostgresBouncersService{}
+			cmd := ResizeCmd(testHelper("planetscale", &mock.DatabaseService{}, svc, printer.JSON, &bytes.Buffer{}))
+			cmd.SetArgs(append([]string{"mydb", "main", "read-pool"}, tt.args...))
+			err := cmd.Execute()
+
+			c.Assert(err, qt.ErrorMatches, tt.err)
+			c.Assert(svc.ResizeFnInvoked, qt.IsFalse)
+		})
+	}
+}
+
+func TestPgBouncer_ReplicasPerZoneInvalid(t *testing.T) {
+	tests := []struct {
+		command string
+		value   string
+	}{
+		{command: "resize", value: "us-west-2a"},
+		{command: "resize", value: "=3"},
+		{command: "resize", value: "us-west-2a="},
+		{command: "resize", value: "us-west-2a=three"},
+		{command: "create", value: "us-west-2a"},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.command+"/"+tt.value, func(t *testing.T) {
+			c := qt.New(t)
+
+			dbSvc := &mock.DatabaseService{}
+			svc := &mock.PostgresBouncersService{}
+			helper := testHelper("planetscale", dbSvc, svc, printer.JSON, &bytes.Buffer{})
+
+			cmd := CreateCmd(helper)
+			args := []string{"mydb", "main", "--target", "replica"}
+			if tt.command == "resize" {
+				cmd = ResizeCmd(helper)
+				args = []string{"mydb", "main", "read-pool"}
+			}
+			cmd.SetArgs(append(args, "--replicas-per-zone", tt.value))
+			err := cmd.Execute()
+
+			c.Assert(err, qt.ErrorMatches, `invalid --replicas-per-zone .*`)
+			c.Assert(dbSvc.GetFnInvoked, qt.IsFalse)
+			c.Assert(svc.CreateFnInvoked, qt.IsFalse)
+			c.Assert(svc.ResizeFnInvoked, qt.IsFalse)
+		})
+	}
+}
+
+func TestPgBouncer_ReplicasPerZoneColumn(t *testing.T) {
+	entries := []ps.PostgresBouncerZoneReplicas{
+		{Zone: "us-west-2a", Replicas: 3},
+		{Zone: "us-west-2c", Replicas: 1},
+	}
+
+	tests := []struct {
+		name  string
+		value *[]ps.PostgresBouncerZoneReplicas
+		want  string
+	}{
+		{name: "entries", value: &entries, want: "us-west-2a=3, us-west-2c=1"},
+		{name: "empty", value: &[]ps.PostgresBouncerZoneReplicas{}, want: "-"},
+		{name: "absent", value: nil, want: "-"},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			c := qt.New(t)
+
+			bouncer := testBouncer()
+			bouncer.ReplicasPerZone = tt.value
+			c.Assert(toPgBouncer(bouncer).ReplicasPerZone, qt.Equals, tt.want)
+
+			resize := testResize()
+			resize.ReplicasPerZone = tt.value
+			c.Assert(toPgBouncerResize(resize).ReplicasPerZone, qt.Equals, tt.want)
+		})
+	}
 }

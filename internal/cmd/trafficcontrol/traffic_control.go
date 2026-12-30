@@ -58,8 +58,8 @@ type TrafficBudget struct {
 	Burst            string `header:"burst" json:"burst"`
 	Concurrency      string `header:"concurrency" json:"concurrency"`
 	WarningThreshold string `header:"warning_threshold" json:"warning_threshold"`
-	CreatedAt        int64  `header:"created_at,timestamp(ms|utc|human)" json:"created_at"`
-	UpdatedAt        int64  `header:"updated_at,timestamp(ms|utc|human)" json:"updated_at"`
+	CreatedAt        int64  `header:"created_at,timestamp(ms|utc|RFC3339)" json:"created_at"`
+	UpdatedAt        int64  `header:"updated_at,timestamp(ms|utc|RFC3339)" json:"updated_at"`
 
 	orig *ps.TrafficBudget
 }
@@ -102,8 +102,8 @@ type TrafficRuleDisplay struct {
 	Fingerprint string `header:"fingerprint" json:"fingerprint"`
 	Keyspace    string `header:"keyspace" json:"keyspace"`
 	Tags        string `header:"tags" json:"tags"`
-	CreatedAt   int64  `header:"created_at,timestamp(ms|utc|human)" json:"created_at"`
-	UpdatedAt   int64  `header:"updated_at,timestamp(ms|utc|human)" json:"updated_at"`
+	CreatedAt   int64  `header:"created_at,timestamp(ms|utc|RFC3339)" json:"created_at"`
+	UpdatedAt   int64  `header:"updated_at,timestamp(ms|utc|RFC3339)" json:"updated_at"`
 
 	orig *ps.TrafficRule
 }

@@ -17,6 +17,9 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/planetscale/cli/internal/dpop"
+	"github.com/planetscale/cli/internal/planetscale"
 )
 
 const (
@@ -52,6 +55,7 @@ type ClientConfig struct {
 	Keyspace       string
 	Shard          string
 	AccessToken    string
+	DPoPKey        *dpop.Key
 	ServiceTokenID string
 	ServiceToken   string
 	HTTPClient     *http.Client
@@ -118,6 +122,17 @@ func NewClient(cfg ClientConfig) (*Client, error) {
 	client := cfg.HTTPClient
 	if client == nil {
 		client = &http.Client{}
+	}
+	if cfg.AccessToken != "" && cfg.DPoPKey != nil {
+		// Sign every hop with a fresh proof, and keep the token on the API host.
+		base, err := url.Parse(cfg.BaseURL)
+		if err != nil {
+			return nil, fmt.Errorf("parse base URL: %w", err)
+		}
+		c := *client
+		c.Transport = planetscale.NewDPoPTransport(client.Transport, cfg.AccessToken, cfg.DPoPKey)
+		c.CheckRedirect = planetscale.SameHostCheckRedirect(base.Hostname())
+		client = &c
 	}
 	if cfg.RequestTimeout == 0 {
 		cfg.RequestTimeout = defaultTimeout
@@ -666,9 +681,12 @@ func (s *Client) do(ctx context.Context, method, urlStr string) (*http.Response,
 	}
 	req.Header.Set("User-Agent", clientUserAgent)
 	req.Header.Set("Accept", "application/json")
-	if s.cfg.AccessToken != "" {
+	switch {
+	case s.cfg.AccessToken != "" && s.cfg.DPoPKey != nil:
+		// The DPoP transport sets Authorization and DPoP on each hop.
+	case s.cfg.AccessToken != "":
 		req.Header.Set("Authorization", "Bearer "+s.cfg.AccessToken)
-	} else {
+	default:
 		req.Header.Set("Authorization", s.cfg.ServiceTokenID+":"+s.cfg.ServiceToken)
 	}
 

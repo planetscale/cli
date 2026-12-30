@@ -18,7 +18,7 @@ func TestBranchCmdGroupsCommandsByEngine(t *testing.T) {
 		groups[group.ID] = group.Title
 	}
 	c.Assert(groups[branchGroupDatabase], qt.Contains, "MySQL, Postgres, and Neki branch commands:")
-	c.Assert(groups[branchGroupMySQLPostgres], qt.Contains, "MySQL and Postgres:")
+	c.Assert(groups[branchGroupMySQLPostgres], qt.Contains, "MySQL, Postgres, and Neki:")
 	c.Assert(groups[branchGroupVitess], qt.Contains, "Vitess/MySQL-specific:")
 	c.Assert(groups[branchGroupPostgres], qt.Contains, "Postgres-specific:")
 	c.Assert(groups[branchGroupPostgresNeki], qt.Contains, "Postgres and Neki:")
@@ -42,6 +42,7 @@ func TestBranchCmdGroupsCommandsByEngine(t *testing.T) {
 	c.Assert(got["changes"], qt.Equals, branchGroupNeki)
 	c.Assert(got["admin"], qt.Equals, branchGroupNeki)
 	c.Assert(got["config-profile"], qt.Equals, branchGroupNeki)
+	c.Assert(got["external-shard"], qt.Equals, branchGroupNeki)
 	c.Assert(got["router"], qt.Equals, branchGroupNeki)
 	c.Assert(got["shard"], qt.Equals, branchGroupNeki)
 	c.Assert(got["sidecar"], qt.Equals, branchGroupNeki)

@@ -20,7 +20,8 @@ func TestOIDCTrust_ShowCmd(t *testing.T) {
 	trust := &ps.OIDCTrust{
 		ID:            "trust-1",
 		DisplayName:   "CI",
-		Provider:      "github",
+		Provider:      "aws",
+		IssuerURL:     "https://123456789012.tokens.sts.global.api.aws",
 		Audience:      "planetscale",
 		MaxTTLSeconds: 3600,
 		CreatedAt:     time.Date(2025, 1, 15, 10, 30, 0, 0, time.UTC),
@@ -58,9 +59,12 @@ func TestOIDCTrust_ShowCmd(t *testing.T) {
 		return buf.String()
 	}
 
-	c.Assert(run(printer.JSON), qt.JSONEquals, &OIDCTrust{orig: trust})
+	jsonOut := run(printer.JSON)
+	c.Assert(jsonOut, qt.JSONEquals, &OIDCTrust{orig: trust})
+	c.Assert(jsonOut, qt.Contains, `"issuer_url": "https://123456789012.tokens.sts.global.api.aws"`)
 
 	table := run(printer.Human)
+	c.Assert(table, qt.Contains, "https://123456789012.tokens.sts.global.api.aws")
 	c.Assert(table, qt.Contains, "repository=acme/app,ref=refs/heads/main")
 	c.Assert(table, qt.Contains, "create_databases,mydb:connect_branch,*:read_branch")
 }

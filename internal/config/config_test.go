@@ -9,6 +9,7 @@ import (
 
 	"github.com/99designs/keyring"
 	"github.com/mitchellh/go-homedir"
+	"github.com/planetscale/cli/internal/dpop"
 )
 
 func TestAccessTokenLookupCached(t *testing.T) {
@@ -101,6 +102,36 @@ func TestStoredAccessTokenLoadsWithServiceToken(t *testing.T) {
 	}
 }
 
+func TestStoredAccessTokenLoadsDPoPKey(t *testing.T) {
+	useTestCredentialStore(t, keyring.NewArrayKeyring(nil))
+	key, err := dpop.NewKey()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := WriteDPoPAccessToken("stored-token", key); err != nil {
+		t.Fatal(err)
+	}
+	cfg := New()
+	if err := cfg.LoadStoredAccessToken(); err != nil {
+		t.Fatal(err)
+	}
+	if cfg.AccessToken != "stored-token" {
+		t.Fatalf("access token = %q, want stored-token", cfg.AccessToken)
+	}
+	if !sameKey(t, cfg.DPoPKey, key) {
+		t.Fatal("LoadStoredAccessToken did not load the stored DPoP key")
+	}
+
+	cfg = New()
+	cfg.AccessToken = "explicit-token"
+	if err := cfg.LoadStoredAccessToken(); err != nil {
+		t.Fatal(err)
+	}
+	if cfg.DPoPKey != nil {
+		t.Fatal("DPoPKey set for an explicit access token")
+	}
+}
+
 func TestDeleteAccessTokenRemovesUnreadableTokenFile(t *testing.T) {
 	home := t.TempDir()
 	t.Setenv("HOME", home)
@@ -127,4 +158,172 @@ func TestDeleteAccessTokenRemovesUnreadableTokenFile(t *testing.T) {
 	if token, err := readAccessToken(); token != "" || err != nil {
 		t.Fatalf("readAccessToken = %q, %v after delete", token, err)
 	}
+}
+
+func useTestCredentialStore(t *testing.T, ring keyring.Keyring) string {
+	t.Helper()
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	homedir.Reset()
+	t.Cleanup(homedir.Reset)
+	original := openKeyring
+	openKeyring = func() (keyring.Keyring, error) {
+		if ring == nil {
+			return nil, keyring.ErrNoAvailImpl
+		}
+		return ring, nil
+	}
+	t.Cleanup(func() { openKeyring = original })
+	return filepath.Join(home, ".config", "planetscale")
+}
+
+func TestDPoPKeyFollowsAccessToken(t *testing.T) {
+	for name, ring := range map[string]keyring.Keyring{
+		"keyring": keyring.NewArrayKeyring(nil),
+		"file":    nil,
+	} {
+		t.Run(name, func(t *testing.T) {
+			useTestCredentialStore(t, ring)
+			key, err := dpop.NewKey()
+			if err != nil {
+				t.Fatal(err)
+			}
+			load := func() (string, *dpop.Key) {
+				t.Helper()
+				stored, err := readAccessToken()
+				if err != nil {
+					t.Fatal(err)
+				}
+				token, key, err := decodeCredential(stored)
+				if err != nil {
+					t.Fatal(err)
+				}
+				return token, key
+			}
+
+			if err := WriteDPoPAccessToken("bound", key); err != nil {
+				t.Fatal(err)
+			}
+			if token, got := load(); token != "bound" || got == nil {
+				t.Fatalf("after DPoP login = %q, %v", token, got)
+			}
+
+			if err := WriteAccessToken("bearer"); err != nil {
+				t.Fatal(err)
+			}
+			if token, got := load(); token != "bearer" || got != nil {
+				t.Fatalf("after bearer login = %q, %v", token, got)
+			}
+
+			if err := WriteDPoPAccessToken("bound", key); err != nil {
+				t.Fatal(err)
+			}
+			if err := DeleteAccessToken(); err != nil {
+				t.Fatal(err)
+			}
+			if token, got := load(); token != "" || got != nil {
+				t.Fatalf("after logout = %q, %v", token, got)
+			}
+		})
+	}
+}
+
+func TestDPoPCredentialSurvivesKeyringMigration(t *testing.T) {
+	useTestCredentialStore(t, nil)
+	key, err := dpop.NewKey()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := WriteDPoPAccessToken("bound", key); err != nil {
+		t.Fatal(err)
+	}
+
+	ring := keyring.NewArrayKeyring(nil)
+	openKeyring = func() (keyring.Keyring, error) { return ring, nil }
+	stored, err := readAccessToken()
+	if err != nil {
+		t.Fatal(err)
+	}
+	token, got, err := decodeCredential(stored)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if token != "bound" || !sameKey(t, got, key) {
+		t.Fatalf("migrated credential = %q, %v", token, got)
+	}
+}
+
+func TestDecodeCredential(t *testing.T) {
+	token, key, err := decodeCredential("pscale_oauth_legacy")
+	if err != nil || token != "pscale_oauth_legacy" || key != nil {
+		t.Fatalf("bearer token = %q, %v, %v", token, key, err)
+	}
+
+	for _, stored := range []string{
+		`{`,
+		`{"type":"other","access_token":"t"}`,
+		`{"type":"dpop","access_token":"","dpop_key":""}`,
+		`{"type":"dpop","access_token":"t","dpop_key":"not a key"}`,
+	} {
+		if token, _, err := decodeCredential(stored); err == nil || token != "" {
+			t.Errorf("decodeCredential(%s) = %q, %v; want error", stored, token, err)
+		}
+	}
+}
+
+func TestStoredAccessTokenNotSetWhenDPoPKeyFails(t *testing.T) {
+	cfg := New()
+	cfg.loadAccessToken = func() (string, error) {
+		return `{"type":"dpop","access_token":"stored-token","dpop_key":"bad"}`, nil
+	}
+	if err := cfg.LoadStoredAccessToken(); err == nil {
+		t.Fatal("LoadStoredAccessToken succeeded with an unreadable DPoP key")
+	}
+	if cfg.AccessToken != "" {
+		t.Fatal("AccessToken set despite DPoP key failure")
+	}
+}
+
+func TestTokenFileReplacedWithPrivateMode(t *testing.T) {
+	dir := useTestCredentialStore(t, nil)
+	path := filepath.Join(dir, keyringKey)
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(path, []byte("old"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := WriteAccessToken("new"); err != nil {
+		t.Fatal(err)
+	}
+	info, err := os.Stat(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if mode := info.Mode().Perm(); mode != tokenFileMode {
+		t.Fatalf("token file mode = %o, want %o", mode, tokenFileMode)
+	}
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(entries) != 1 {
+		t.Fatalf("config dir has %d entries, want only the token file", len(entries))
+	}
+}
+
+func sameKey(t *testing.T, a, b *dpop.Key) bool {
+	t.Helper()
+	if a == nil || b == nil {
+		return a == b
+	}
+	pa, err := a.MarshalPEM()
+	if err != nil {
+		t.Fatal(err)
+	}
+	pb, err := b.MarshalPEM()
+	if err != nil {
+		t.Fatal(err)
+	}
+	return string(pa) == string(pb)
 }
