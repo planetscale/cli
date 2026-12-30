@@ -41,7 +41,8 @@ func TestPostgresLockConflicts(t *testing.T) {
 			(101, 'active', clock_timestamp(), 'reader'),
 			(102, 'active', clock_timestamp(), 'writer'),
 			(103, 'active', clock_timestamp(), 'waiting'),
-			(104, 'active', clock_timestamp(), 'waiting downstream');
+			(104, 'active', clock_timestamp(), 'waiting downstream'),
+			(105, 'active', clock_timestamp(), 'second reader');
 		INSERT INTO pg_temp.pg_class VALUES (1, 'items'), (2, 'other_items');
 	`)
 	c.Assert(err, qt.IsNil)
@@ -155,6 +156,40 @@ func TestPostgresLockConflicts(t *testing.T) {
 			{104, 1, "AccessExclusiveLock", false},
 			{103, 1, "RowExclusiveLock", false},
 		}, []blocker{{102, "ShareLock", 2}, {101, "AccessShareLock", 1}})
+	})
+
+	t.Run("upgrade moves ahead of an intervening compatible waiter", func(t *testing.T) {
+		run(t, []lock{
+			{101, 1, "AccessShareLock", true},
+			{102, 1, "RowShareLock", true},
+			{105, 1, "AccessShareLock", true},
+			{103, 1, "AccessExclusiveLock", false},
+			{104, 1, "RowShareLock", false},
+			{101, 1, "ExclusiveLock", false},
+		}, []blocker{{102, "RowShareLock", 3}, {105, "AccessShareLock", 2}})
+	})
+
+	t.Run("a second upgrade moves ahead of an already advanced upgrade", func(t *testing.T) {
+		run(t, []lock{
+			{101, 1, "RowShareLock", true},
+			{102, 1, "ShareRowExclusiveLock", true},
+			{104, 1, "AccessShareLock", true},
+			{105, 1, "AccessShareLock", true},
+			{103, 1, "ExclusiveLock", false},
+			{101, 1, "AccessExclusiveLock", false},
+			{104, 1, "RowExclusiveLock", false},
+		}, []blocker{{102, "ShareRowExclusiveLock", 3}, {105, "AccessShareLock", 2}})
+	})
+
+	t.Run("holding a different lock does not move a waiter", func(t *testing.T) {
+		run(t, []lock{
+			{101, 2, "AccessShareLock", true},
+			{102, 1, "ExclusiveLock", true},
+			{105, 1, "AccessShareLock", true},
+			{103, 2, "AccessExclusiveLock", false},
+			{104, 1, "RowShareLock", false},
+			{101, 1, "AccessExclusiveLock", false},
+		}, []blocker{{102, "ExclusiveLock", 3}, {105, "AccessShareLock", 2}})
 	})
 
 	// https://www.postgresql.org/docs/current/explicit-locking.html
