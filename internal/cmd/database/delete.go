@@ -50,7 +50,7 @@ func DeleteCmd(ch *cmdutil.Helper) *cobra.Command {
 					return fmt.Errorf("cannot confirm deletion of database %q (run with --force to override)", name)
 				}
 
-				_, err := client.Databases.Get(ctx, &planetscale.GetDatabaseRequest{
+				db, err := client.Databases.Get(ctx, &planetscale.GetDatabaseRequest{
 					Organization: ch.Config.Organization,
 					Database:     name,
 				})
@@ -64,7 +64,7 @@ func DeleteCmd(ch *cmdutil.Helper) *cobra.Command {
 					}
 				}
 
-				printDeletionPreview(ctx, ch, client, name)
+				printDeletionPreview(ctx, ch, client, name, db.MultipleAdminsRequiredForDeletion)
 
 				confirmationMessage := fmt.Sprintf("%s %s %s", printer.Bold("Please type"), printer.BoldBlue(name), printer.Bold("to confirm:"))
 
@@ -133,7 +133,7 @@ func DeleteCmd(ch *cmdutil.Helper) *cobra.Command {
 
 // printDeletionPreview warns about recent traffic before a deletion is
 // confirmed. The preview is advisory, so any failure is ignored.
-func printDeletionPreview(ctx context.Context, ch *cmdutil.Helper, client *planetscale.Client, name string) {
+func printDeletionPreview(ctx context.Context, ch *cmdutil.Helper, client *planetscale.Client, name string, multiAdmin bool) {
 	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
 	defer cancel()
 
@@ -174,6 +174,10 @@ func printDeletionPreview(ctx context.Context, ch *cmdutil.Helper, client *plane
 		if count != 1 {
 			unit += "s"
 		}
-		ch.Printer.Printf("This database will go offline immediately. An organization admin can restore only its default branch from the latest backup for %d %s.\n", count, unit)
+		when := "immediately"
+		if multiAdmin {
+			when = "as soon as it is deleted"
+		}
+		ch.Printer.Printf("This database will go offline %s. An organization admin can restore only its default branch from the latest backup for %d %s.\n", when, count, unit)
 	}
 }

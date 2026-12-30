@@ -115,10 +115,11 @@ func TestDatabase_DeleteCmdPreview(t *testing.T) {
 
 	lastActivity := time.Now().Add(-12 * time.Minute).UTC().Format(time.RFC3339)
 	tests := []struct {
-		name   string
-		status int
-		body   string
-		want   string
+		name       string
+		status     int
+		body       string
+		multiAdmin bool
+		want       string
 	}{
 		{
 			name: "in use", status: 200,
@@ -137,6 +138,12 @@ func TestDatabase_DeleteCmdPreview(t *testing.T) {
 			want: "No significant traffic in the last 24 hours.\n" +
 				"This database will go offline immediately. An organization admin can restore only its default branch from the latest backup for 36 hours.\n",
 		},
+		{
+			name: "multi-admin", status: 200, multiAdmin: true,
+			body: `{"in_use":false,"window_hours":24,"restore_window_hours":120}`,
+			want: "No significant traffic in the last 24 hours.\n" +
+				"This database will go offline as soon as it is deleted. An organization admin can restore only its default branch from the latest backup for 5 days.\n",
+		},
 		{name: "unavailable", status: 404, body: `{"code":"not_found","message":"Not Found"}`},
 		{name: "empty", status: 200, body: `{}`},
 	}
@@ -147,7 +154,7 @@ func TestDatabase_DeleteCmdPreview(t *testing.T) {
 			out, err := runAgainstAPI(t, DeleteCmd, printer.Human, func(w http.ResponseWriter, r *http.Request) {
 				switch r.Method + " " + r.URL.Path {
 				case "GET /v1/organizations/acme/databases/orders":
-					fmt.Fprint(w, `{"name":"orders"}`)
+					fmt.Fprintf(w, `{"name":"orders","multiple_admins_required_for_deletion":%t}`, tt.multiAdmin)
 				case "GET /v1/organizations/acme/databases/orders/deletion-preview":
 					previewed = true
 					w.WriteHeader(tt.status)

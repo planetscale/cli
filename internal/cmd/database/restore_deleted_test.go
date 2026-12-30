@@ -134,6 +134,7 @@ func TestDatabase_RestoreDeletedCmd(t *testing.T) {
 		{name: "confirmation required", args: []string{"orders"}, err: `cannot restore database with the output format "json" \(run with --force to override\)`},
 		{name: "postgres name taken", args: []string{"taken", "--force"}, err: "a database named taken already exists. Choose a new name with --name"},
 		{name: "vitess name taken", args: []string{"legacy", "--force"}, err: "a database named legacy already exists. Vitess databases must keep their original name.*"},
+		{name: "vitess rename", args: []string{"db4", "--name", "fresh", "--force"}, err: "--name is only supported for Postgres databases"},
 		{name: "rename", args: []string{"taken", "--name", "fresh", "--force"}, restored: `db6 {"name":"fresh"}`},
 		{name: "new name taken", args: []string{"taken", "--name", "fresh", "--force"}, conflict: true, restored: `db6 {"name":"fresh"}`, err: "a database named fresh already exists. Choose a new name with --name"},
 	}

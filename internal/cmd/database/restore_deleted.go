@@ -114,10 +114,12 @@ with 'pscale database list --deleted'.`,
 				return fmt.Errorf("database %s cannot be restored: %s", printer.BoldBlue(target.Name), unavailableReason(target))
 			}
 			name := target.Name
-			if flags.name != "" {
+			if flags.name != "" && target.Kind == ps.DatabaseEnginePostgres {
 				name = flags.name
 			} else if target.NameTaken {
 				return nameTakenError(target, name)
+			} else if flags.name != "" {
+				return errors.New("--name is only supported for Postgres databases")
 			}
 
 			if !flags.force {
