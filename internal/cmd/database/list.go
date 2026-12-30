@@ -17,6 +17,7 @@ func ListCmd(ch *cmdutil.Helper) *cobra.Command {
 	var flags struct {
 		page    int
 		perPage int
+		deleted bool
 	}
 
 	cmd := &cobra.Command{
@@ -31,8 +32,12 @@ func ListCmd(ch *cmdutil.Helper) *cobra.Command {
 			}
 
 			if web {
+				url := fmt.Sprintf("%s/%s", cmdutil.ApplicationURL, ch.Config.Organization)
+				if flags.deleted {
+					url += "/settings/recently-deleted"
+				}
 				ch.Printer.Println("🌐  Redirecting you to your databases list in your web browser.")
-				err := browser.OpenURL(fmt.Sprintf("%s/%s", cmdutil.ApplicationURL, ch.Config.Organization))
+				err := browser.OpenURL(url)
 				if err != nil {
 					return err
 				}
@@ -42,6 +47,10 @@ func ListCmd(ch *cmdutil.Helper) *cobra.Command {
 			client, err := ch.Client()
 			if err != nil {
 				return err
+			}
+
+			if flags.deleted {
+				return listDeleted(ctx, ch, client, flags.page, flags.perPage)
 			}
 
 			end := ch.Printer.PrintProgress("Fetching databases...")
@@ -78,6 +87,9 @@ func ListCmd(ch *cmdutil.Helper) *cobra.Command {
 	cmd.Flags().BoolP("web", "w", false, "Open in your web browser")
 	cmd.Flags().IntVar(&flags.page, "page", 0, "Page number to fetch")
 	cmd.Flags().IntVar(&flags.perPage, "per-page", 100, "Number of results per page")
+	cmd.Flags().BoolVar(&flags.deleted, "deleted", false, "List recently deleted databases")
+	// Hidden until restoring deleted databases is generally available.
+	_ = cmd.Flags().MarkHidden("deleted")
 
 	return cmd
 }
