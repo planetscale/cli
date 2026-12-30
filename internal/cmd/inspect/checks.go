@@ -293,7 +293,9 @@ var checks = []check{
 			// Reports only the roots of blocking trees with a count of
 			// sessions stuck behind each. Built from pg_locks rather than
 			// pg_blocking_pids / now(): those are router-owned and cannot
-			// be forwarded when a Neki shard is pinned.
+			// be forwarded when a Neki shard is pinned. Soft blockers are
+			// estimates: pg_locks does not expose the actual wait queue.
+			// https://www.postgresql.org/docs/current/view-pg-locks.html
 			// https://www.postgresql.org/docs/current/explicit-locking.html
 			SQL: `
 				WITH RECURSIVE lock_conflicts (requested_mode, conflicting_modes) AS (
@@ -307,44 +309,68 @@ var checks = []check{
 						('ExclusiveLock', ARRAY['RowShareLock', 'RowExclusiveLock', 'ShareUpdateExclusiveLock', 'ShareLock', 'ShareRowExclusiveLock', 'ExclusiveLock', 'AccessExclusiveLock']),
 						('AccessExclusiveLock', ARRAY['AccessShareLock', 'RowShareLock', 'RowExclusiveLock', 'ShareUpdateExclusiveLock', 'ShareLock', 'ShareRowExclusiveLock', 'ExclusiveLock', 'AccessExclusiveLock'])
 				),
-				conflicting_locks AS (
-					SELECT waiting.pid AS blocked_pid, holding.pid AS blocking_pid, holding.granted
-					FROM pg_locks waiting
-					JOIN pg_locks holding
-						ON holding.locktype = waiting.locktype
-						AND holding.database IS NOT DISTINCT FROM waiting.database
-						AND holding.relation IS NOT DISTINCT FROM waiting.relation
-						AND holding.page IS NOT DISTINCT FROM waiting.page
-						AND holding.tuple IS NOT DISTINCT FROM waiting.tuple
-						AND holding.virtualxid IS NOT DISTINCT FROM waiting.virtualxid
-						AND holding.transactionid IS NOT DISTINCT FROM waiting.transactionid
-						AND holding.classid IS NOT DISTINCT FROM waiting.classid
-						AND holding.objid IS NOT DISTINCT FROM waiting.objid
-						AND holding.objsubid IS NOT DISTINCT FROM waiting.objsubid
-						AND holding.pid IS DISTINCT FROM waiting.pid
-					JOIN lock_conflicts conflicts ON conflicts.requested_mode = waiting.mode
-						AND holding.mode = ANY(conflicts.conflicting_modes)
-					WHERE NOT waiting.granted
-						AND (holding.granted OR holding.waitstart < waiting.waitstart)
-				),
-				lock_upgrades AS (
-					SELECT blocking_pid AS upgrading_pid, blocked_pid AS bypassed_pid
-					FROM conflicting_locks
-					WHERE granted
-				),
-				waiters AS (
-					SELECT blocked_pid, blocking_pid
-					FROM conflicting_locks
-					WHERE granted
-						OR NOT EXISTS (
-							SELECT 1
-							FROM lock_upgrades
-							WHERE upgrading_pid = blocked_pid
-								AND bypassed_pid = blocking_pid
-						)
-				),
+				-- Equal lock tags share an integer ID, including NULL tag fields.
 				locks AS MATERIALIZED (
-					SELECT * FROM pg_locks
+					SELECT l.*, dense_rank() OVER (ORDER BY locktype, database, relation, page, tuple, virtualxid,
+						transactionid::text, classid, objid, objsubid) AS target
+					FROM pg_locks l
+				),
+				conflict_modes AS (
+					SELECT requested_mode, unnest(conflicting_modes) AS other_mode FROM lock_conflicts
+				),
+				hard_conflicts AS (
+					SELECT w.target, w.pid AS blocked_pid, h.pid AS blocking_pid,
+						w.waitstart AS blocked_start
+					FROM locks w JOIN locks h ON h.target = w.target AND h.pid IS DISTINCT FROM w.pid
+					JOIN conflict_modes c ON c.requested_mode = w.mode AND c.other_mode = h.mode
+					WHERE NOT w.granted AND h.granted
+				),
+				bypasses AS (
+					SELECT w.target, w.pid, w.waitstart, c.blocked_pid
+					FROM locks w JOIN hard_conflicts c ON c.target = w.target AND c.blocking_pid = w.pid
+					WHERE NOT w.granted AND c.blocked_start < w.waitstart
+				),
+				upgrades AS (
+					SELECT u.*, row_number() OVER (PARTITION BY target ORDER BY waitstart, pid) AS n
+					FROM (SELECT DISTINCT target, pid, waitstart FROM bypasses) u
+				),
+				-- Start in arrival order. For each upgrade, move it ahead of the first request
+				-- blocked by one of its held modes. Only affected locks need a queue, and only
+				-- upgrades move. Deadlock reordering and departed waiters are not visible.
+				queue AS (
+					SELECT target, 0::bigint AS n, array_agg(pid ORDER BY waitstart, pid) AS pids
+					FROM locks w WHERE NOT granted AND waitstart IS NOT NULL
+						AND EXISTS (SELECT FROM upgrades u WHERE u.target = w.target)
+					GROUP BY target
+					UNION ALL
+					SELECT q.target, u.n, q.pids[:ins.pos - 1] || u.pid || array_remove(q.pids[ins.pos:], u.pid)
+					FROM queue q JOIN upgrades u ON u.target = q.target AND u.n = q.n + 1
+					CROSS JOIN LATERAL (
+						SELECT min(p.ord)::int AS pos FROM unnest(q.pids) WITH ORDINALITY AS p(pid, ord)
+						JOIN bypasses b ON b.target = q.target AND b.pid = u.pid AND b.blocked_pid = p.pid
+					) ins
+				),
+				positions AS (
+					SELECT last_queue.target, p.* FROM (
+						SELECT DISTINCT ON (target) target, pids FROM queue ORDER BY target, n DESC
+					) last_queue
+					CROSS JOIN LATERAL unnest(pids) WITH ORDINALITY AS p(pid, pos)
+				),
+				-- Rank once per waiter, not once for every conflicting pair.
+				queued_waiters AS MATERIALIZED (
+					SELECT w.target, w.pid, w.mode, w.waitstart,
+						coalesce(p.pos, dense_rank() OVER (PARTITION BY w.target ORDER BY w.waitstart)) AS pos
+					FROM locks w LEFT JOIN positions p ON p.target = w.target AND p.pid = w.pid
+					WHERE NOT w.granted AND w.waitstart IS NOT NULL
+				),
+				-- Without distinct timestamps, there is no evidence of relative arrival order.
+				waiters AS (
+					SELECT blocked_pid, blocking_pid FROM hard_conflicts
+					UNION ALL
+					SELECT w.pid, h.pid
+					FROM queued_waiters w JOIN queued_waiters h
+						ON h.target = w.target AND h.pos < w.pos AND h.waitstart <> w.waitstart
+					JOIN conflict_modes c ON c.requested_mode = w.mode AND c.other_mode = h.mode
 				),
 				chain AS (
 					SELECT blocked_pid, blocking_pid AS root_pid
@@ -371,16 +397,7 @@ var checks = []check{
 				LEFT JOIN lock_conflicts conflicts ON conflicts.requested_mode = wl.mode
 				LEFT JOIN locks hl ON hl.pid = a.pid AND hl.granted
 					AND hl.mode = ANY(conflicts.conflicting_modes)
-					AND hl.locktype = wl.locktype
-					AND hl.database      IS NOT DISTINCT FROM wl.database
-					AND hl.relation      IS NOT DISTINCT FROM wl.relation
-					AND hl.page          IS NOT DISTINCT FROM wl.page
-					AND hl.tuple         IS NOT DISTINCT FROM wl.tuple
-					AND hl.virtualxid    IS NOT DISTINCT FROM wl.virtualxid
-					AND hl.transactionid IS NOT DISTINCT FROM wl.transactionid
-					AND hl.classid       IS NOT DISTINCT FROM wl.classid
-					AND hl.objid         IS NOT DISTINCT FROM wl.objid
-					AND hl.objsubid      IS NOT DISTINCT FROM wl.objsubid
+					AND hl.target = wl.target
 				GROUP BY a.pid, a.state, a.query_start, a.query
 				ORDER BY blocked_count DESC, a.query_start
 				LIMIT 100;`,
