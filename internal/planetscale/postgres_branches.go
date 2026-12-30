@@ -27,6 +27,12 @@ type PostgresBranch struct {
 	Region              Region    `json:"region"`
 	Kind                string    `json:"kind"`
 	Replicas            int       `json:"replicas"`
+
+	// TTL is the idle period in seconds after which the branch is deleted.
+	TTL int `json:"ttl,omitempty"`
+	// ExpiresAt is the earliest time the branch may be deleted. Activity can move it later.
+	ExpiresAt          *time.Time `json:"expires_at,omitempty"`
+	ExpiryPausedReason string     `json:"expiry_paused_reason,omitempty"`
 }
 
 type postgresBranchesResponse struct {
@@ -63,6 +69,7 @@ type CreatePostgresBranchRequest struct {
 	MinorVersion string         `json:"minor_version,omitempty"`
 	Replicas     *int           `json:"replicas,omitempty"`
 	Storage      *StorageConfig `json:"storage,omitempty"`
+	TTL          *BranchTTL     `json:"ttl,omitempty"`
 
 	// ConfigurationProfileSizes and RouterSizes apply to Neki backup restores only.
 	ConfigurationProfileSizes []ConfigurationProfileSize `json:"configuration_profile_sizes,omitempty"`
@@ -85,11 +92,12 @@ type GetPostgresBranchRequest struct {
 // UpdatePostgresBranchRequest encapsulates the request for updating a Postgres
 // branch's settings.
 type UpdatePostgresBranchRequest struct {
-	Organization      string `json:"-"`
-	Database          string `json:"-"`
-	Branch            string `json:"-"`
-	NewName           string `json:"new_name,omitempty"`
-	DeletionProtected *bool  `json:"deletion_protected,omitempty"`
+	Organization      string     `json:"-"`
+	Database          string     `json:"-"`
+	Branch            string     `json:"-"`
+	NewName           string     `json:"new_name,omitempty"`
+	DeletionProtected *bool      `json:"deletion_protected,omitempty"`
+	TTL               *BranchTTL `json:"ttl,omitempty"`
 }
 
 // DeletePostgresBranchRequest encapsulates the request to delete a Postgres branch.

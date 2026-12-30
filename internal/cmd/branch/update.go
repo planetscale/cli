@@ -15,6 +15,7 @@ func UpdateCmd(ch *cmdutil.Helper) *cobra.Command {
 	var flags struct {
 		newName           string
 		deletionProtected bool
+		ttl               string
 	}
 
 	cmd := &cobra.Command{
@@ -33,8 +34,16 @@ Only the flags you pass are sent. At least one flag is required.`,
 
 			newNameSet := cmd.Flags().Changed("new-name")
 			protectedSet := cmd.Flags().Changed("deletion-protected")
-			if !newNameSet && !protectedSet {
+			ttlSet := cmd.Flags().Changed("ttl")
+			if !newNameSet && !protectedSet && !ttlSet {
 				return fmt.Errorf("at least one of --new-name or --deletion-protected must be provided")
+			}
+			var ttl *ps.BranchTTL
+			if ttlSet {
+				var err error
+				if ttl, err = cmdutil.ParseBranchTTL("ttl", flags.ttl); err != nil {
+					return err
+				}
 			}
 
 			client, err := ch.Client()
@@ -65,6 +74,7 @@ Only the flags you pass are sent. At least one flag is required.`,
 					Organization: ch.Config.Organization,
 					Database:     database,
 					Branch:       branch,
+					TTL:          ttl,
 				}
 				if newNameSet {
 					updateReq.NewName = flags.newName
@@ -79,13 +89,14 @@ Only the flags you pass are sent. At least one flag is required.`,
 				}
 				end()
 
-				return printUpdatedBranch(ch, database, branch, flags.newName, newNameSet, ToDatabaseBranch(b))
+				return printUpdatedBranch(ch, database, branch, flags.newName, newNameSet, ToDatabaseBranch(b), ttl, b.TTL, b.ExpiryPausedReason)
 			}
 
 			updateReq := &ps.UpdatePostgresBranchRequest{
 				Organization: ch.Config.Organization,
 				Database:     database,
 				Branch:       branch,
+				TTL:          ttl,
 			}
 			if newNameSet {
 				updateReq.NewName = flags.newName
@@ -100,13 +111,15 @@ Only the flags you pass are sent. At least one flag is required.`,
 			}
 			end()
 
-			return printUpdatedBranch(ch, database, branch, flags.newName, newNameSet, ToPostgresBranch(b))
+			return printUpdatedBranch(ch, database, branch, flags.newName, newNameSet, ToPostgresBranch(b), ttl, b.TTL, b.ExpiryPausedReason)
 		},
 	}
 
 	cmd.Flags().StringVar(&flags.newName, "new-name", "", "Rename the branch")
 	cmd.Flags().BoolVar(&flags.deletionProtected, "deletion-protected", false,
 		"Protect the branch from deletion (use --deletion-protected=false to disable)")
+	cmd.Flags().StringVar(&flags.ttl, "ttl", "", branchTTLFlagHelp+". Setting the same value again restarts the timer.")
+	_ = cmd.Flags().MarkHidden("ttl")
 
 	return cmd
 }
@@ -121,7 +134,7 @@ func handleBranchUpdateError(ch *cmdutil.Helper, err error, database, branch str
 	}
 }
 
-func printUpdatedBranch(ch *cmdutil.Helper, database, branch, newName string, renamed bool, resource any) error {
+func printUpdatedBranch(ch *cmdutil.Helper, database, branch, newName string, renamed bool, resource any, requested *ps.BranchTTL, ttl int, pausedReason string) error {
 	if ch.Printer.Format() != printer.Human {
 		return ch.Printer.PrintResource(resource)
 	}
@@ -129,10 +142,14 @@ func printUpdatedBranch(ch *cmdutil.Helper, database, branch, newName string, re
 	if renamed {
 		ch.Printer.Printf("Branch %s in %s was successfully updated and is now named %s.\n",
 			printer.BoldBlue(branch), printer.BoldBlue(database), printer.BoldBlue(newName))
-		return nil
+	} else {
+		ch.Printer.Printf("Branch %s in %s was successfully updated.\n",
+			printer.BoldBlue(branch), printer.BoldBlue(database))
 	}
 
-	ch.Printer.Printf("Branch %s in %s was successfully updated.\n",
-		printer.BoldBlue(branch), printer.BoldBlue(database))
+	if requested != nil && requested.Never {
+		ch.Printer.Println("Auto-delete is off")
+	}
+	printBranchTTL(ch.Printer, ttl, pausedReason)
 	return nil
 }

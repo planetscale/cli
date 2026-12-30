@@ -25,6 +25,9 @@ func UpdateCmd(ch *cmdutil.Helper) *cobra.Command {
 		insightsRawQueries                bool
 		productionBranchWebConsole        bool
 		multipleAdminsRequiredForDeletion bool
+		defaultBranchTTL                  string
+		applyToExisting                   bool
+		confirm                           string
 	}
 
 	cmd := &cobra.Command{
@@ -109,13 +112,40 @@ Flags marked "Vitess only" are rejected for PostgreSQL databases.`,
 				vitessFlags = append(vitessFlags, "--migration-table-name")
 			}
 
-			if !changed {
+			if flags.applyToExisting && changed {
+				return fmt.Errorf("--apply-to-existing-branches cannot be combined with other settings flags")
+			}
+			if cmd.Flags().Changed("confirm") {
+				if !flags.applyToExisting {
+					return fmt.Errorf("--confirm requires --apply-to-existing-branches")
+				}
+				if flags.confirm == "" {
+					return fmt.Errorf("--confirm requires the confirmation ID from a preview")
+				}
+			}
+			if cmd.Flags().Changed("default-branch-ttl") {
+				ttl, err := cmdutil.ParseBranchTTL("default-branch-ttl", flags.defaultBranchTTL)
+				if err != nil {
+					return err
+				}
+				if flags.applyToExisting && ttl.Never {
+					return fmt.Errorf(`--apply-to-existing-branches cannot be used with --default-branch-ttl "never"`)
+				}
+				req.DefaultBranchTTL = ttl
+				changed = true
+			}
+
+			if !changed && !flags.applyToExisting {
 				return fmt.Errorf("at least one settings flag must be provided")
 			}
 
 			client, err := ch.Client()
 			if err != nil {
 				return err
+			}
+
+			if flags.applyToExisting {
+				return applyBranchTTL(ctx, ch, client, req, flags.confirm)
 			}
 
 			if len(vitessFlags) > 0 {
@@ -177,6 +207,13 @@ Flags marked "Vitess only" are rejected for PostgreSQL databases.`,
 	cmd.Flags().BoolVar(&flags.automaticMigrations, "automatic-migrations", false, "Copy migration data to new branches and deploy requests (Vitess only)")
 	cmd.Flags().StringVar(&flags.migrationFramework, "migration-framework", "", "Migration framework for the database (Vitess only)")
 	cmd.Flags().StringVar(&flags.migrationTableName, "migration-table-name", "", "Migration table name for the database (Vitess only)")
+
+	cmd.Flags().StringVar(&flags.defaultBranchTTL, "default-branch-ttl", "", `Default idle period after which new development branches are deleted, between 1h and 90d (for example 7d), or "never"`)
+	cmd.Flags().BoolVar(&flags.applyToExisting, "apply-to-existing-branches", false, "Also apply the default branch TTL to existing development branches, after a preview and confirmation")
+	cmd.Flags().StringVar(&flags.confirm, "confirm", "", "Confirm applying the default branch TTL to the previewed branches, using the confirmation ID from the preview")
+	for _, name := range []string{"default-branch-ttl", "apply-to-existing-branches", "confirm"} {
+		_ = cmd.Flags().MarkHidden(name)
+	}
 
 	return cmd
 }

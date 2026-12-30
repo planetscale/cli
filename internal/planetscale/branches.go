@@ -33,6 +33,12 @@ type DatabaseBranch struct {
 	Kind           DatabaseEngine `json:"kind,omitempty"`
 	VTGateSize     string         `json:"vtgate_size"`
 	VTGateCount    int            `json:"vtgate_count"`
+
+	// TTL is the idle period in seconds after which the branch is deleted.
+	TTL int `json:"ttl,omitempty"`
+	// ExpiresAt is the earliest time the branch may be deleted. Activity can move it later.
+	ExpiresAt          *time.Time `json:"expires_at,omitempty"`
+	ExpiryPausedReason string     `json:"expiry_paused_reason,omitempty"`
 }
 
 type databaseBranchesResponse struct {
@@ -42,24 +48,26 @@ type databaseBranchesResponse struct {
 // CreateDatabaseBranchRequest encapsulates the request for creating a new
 // database branch
 type CreateDatabaseBranchRequest struct {
-	Organization string `json:"-"`
-	Database     string `json:"-"`
-	Region       string `json:"region,omitempty"`
-	Name         string `json:"name"`
-	ParentBranch string `json:"parent_branch"`
-	BackupID     string `json:"backup_id,omitempty"`
-	SeedData     string `json:"seed_data,omitempty"`
-	ClusterSize  string `json:"cluster_size,omitempty"`
+	Organization string     `json:"-"`
+	Database     string     `json:"-"`
+	Region       string     `json:"region,omitempty"`
+	Name         string     `json:"name"`
+	ParentBranch string     `json:"parent_branch"`
+	BackupID     string     `json:"backup_id,omitempty"`
+	SeedData     string     `json:"seed_data,omitempty"`
+	ClusterSize  string     `json:"cluster_size,omitempty"`
+	TTL          *BranchTTL `json:"ttl,omitempty"`
 }
 
 // UpdateDatabaseBranchRequest encapsulates the request for updating a database
 // branch's settings.
 type UpdateDatabaseBranchRequest struct {
-	Organization      string `json:"-"`
-	Database          string `json:"-"`
-	Branch            string `json:"-"`
-	NewName           string `json:"new_name,omitempty"`
-	DeletionProtected *bool  `json:"deletion_protected,omitempty"`
+	Organization      string     `json:"-"`
+	Database          string     `json:"-"`
+	Branch            string     `json:"-"`
+	NewName           string     `json:"new_name,omitempty"`
+	DeletionProtected *bool      `json:"deletion_protected,omitempty"`
+	TTL               *BranchTTL `json:"ttl,omitempty"`
 }
 
 // ListDatabaseBranchesRequest encapsulates the request for listing the branches
