@@ -293,9 +293,22 @@ var checks = []check{
 			// Reports only the roots of blocking trees with a count of
 			// sessions stuck behind each. Built from pg_locks rather than
 			// pg_blocking_pids / now(): those are router-owned and cannot
-			// be forwarded when a Neki shard is pinned.
+			// be forwarded when a Neki shard is pinned. Only count granted
+			// holders whose mode conflicts with the requested mode (PostgreSQL
+			// explicit locking, Table 13.2).
 			SQL: `
-				WITH RECURSIVE waiters AS (
+				WITH RECURSIVE lock_conflicts (requested_mode, granted_modes) AS (
+					VALUES
+						('AccessShareLock', ARRAY['AccessExclusiveLock']),
+						('RowShareLock', ARRAY['ExclusiveLock', 'AccessExclusiveLock']),
+						('RowExclusiveLock', ARRAY['ShareLock', 'ShareRowExclusiveLock', 'ExclusiveLock', 'AccessExclusiveLock']),
+						('ShareUpdateExclusiveLock', ARRAY['ShareUpdateExclusiveLock', 'ShareLock', 'ShareRowExclusiveLock', 'ExclusiveLock', 'AccessExclusiveLock']),
+						('ShareLock', ARRAY['RowExclusiveLock', 'ShareUpdateExclusiveLock', 'ShareRowExclusiveLock', 'ExclusiveLock', 'AccessExclusiveLock']),
+						('ShareRowExclusiveLock', ARRAY['RowExclusiveLock', 'ShareUpdateExclusiveLock', 'ShareLock', 'ShareRowExclusiveLock', 'ExclusiveLock', 'AccessExclusiveLock']),
+						('ExclusiveLock', ARRAY['RowShareLock', 'RowExclusiveLock', 'ShareUpdateExclusiveLock', 'ShareLock', 'ShareRowExclusiveLock', 'ExclusiveLock', 'AccessExclusiveLock']),
+						('AccessExclusiveLock', ARRAY['AccessShareLock', 'RowShareLock', 'RowExclusiveLock', 'ShareUpdateExclusiveLock', 'ShareLock', 'ShareRowExclusiveLock', 'ExclusiveLock', 'AccessExclusiveLock'])
+				),
+				waiters AS (
 					SELECT waiting.pid AS blocked_pid, holding.pid AS blocking_pid
 					FROM pg_locks waiting
 					JOIN pg_locks holding
@@ -310,6 +323,8 @@ var checks = []check{
 						AND holding.objid IS NOT DISTINCT FROM waiting.objid
 						AND holding.objsubid IS NOT DISTINCT FROM waiting.objsubid
 						AND holding.pid IS DISTINCT FROM waiting.pid
+					JOIN lock_conflicts conflicts ON conflicts.requested_mode = waiting.mode
+						AND holding.mode = ANY(conflicts.granted_modes)
 					WHERE NOT waiting.granted
 						AND holding.granted
 				),
@@ -338,7 +353,9 @@ var checks = []check{
 				JOIN pg_stat_activity a ON a.pid = ch.root_pid
 				LEFT JOIN locks wl ON wl.pid = ch.blocked_pid AND NOT wl.granted
 				LEFT JOIN pg_class wc ON wc.oid = wl.relation
+				LEFT JOIN lock_conflicts conflicts ON conflicts.requested_mode = wl.mode
 				LEFT JOIN locks hl ON hl.pid = a.pid AND hl.granted
+					AND hl.mode = ANY(conflicts.granted_modes)
 					AND hl.locktype = wl.locktype
 					AND hl.database      IS NOT DISTINCT FROM wl.database
 					AND hl.relation      IS NOT DISTINCT FROM wl.relation
