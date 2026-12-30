@@ -81,13 +81,16 @@ func TestDatabase_ApplyBranchTTL(t *testing.T) {
 		apply   = `POST /branch-ttl {"ttl":604800,"branch_ids":["b1","b2"]}`
 	)
 	args := []string{"--default-branch-ttl", "7d", "--apply-to-existing-branches"}
-	forced := append(args[:3:3], "--force")
+	var shown ps.BranchTTLPreview
+	qt.Assert(t, json.Unmarshal([]byte(ttlPreviewJSON), &shown), qt.IsNil)
+	id := branchTTLConfirmationID(&shown)
+	confirmed := append(args[:3:3], "--confirm", id)
 
 	t.Run("previews and changes nothing without confirmation", func(t *testing.T) {
 		c := qt.New(t)
 		api := &ttlAPI{saved: "null", preview: ttlPreviewJSON}
 		out, err := api.run(t, printer.Human, args...)
-		c.Assert(err, qt.ErrorMatches, `.*run with --force.*`)
+		c.Assert(err, qt.ErrorMatches, `.*--confirm `+id+`.*`)
 		c.Assert(out, qt.Matches, `(?s).*feature-x.*none.*2027-01-06T19:00:00Z.*feature-y.*2027-01-27T08:30:00Z.*`)
 		c.Assert(api.calls, qt.DeepEquals, []string{"GET", preview})
 
@@ -97,13 +100,31 @@ func TestDatabase_ApplyBranchTTL(t *testing.T) {
 		c.Assert(json.Unmarshal([]byte(out), &resp), qt.IsNil)
 		c.Assert(resp.Code(), qt.Equals, "CONFIRMATION_REQUIRED")
 		c.Assert(resp.Preview.Branches, qt.HasLen, 2)
+		c.Assert(resp.ConfirmationID, qt.Equals, id)
+		c.Assert(api.calls, qt.DeepEquals, []string{"GET", preview, "GET", preview})
+	})
+
+	t.Run("refuses a confirmation for a different set of branches", func(t *testing.T) {
+		c := qt.New(t)
+		api := &ttlAPI{saved: "null", preview: strings.Replace(ttlPreviewJSON, `"b2"`, `"b3"`, 1)}
+		out, err := api.run(t, printer.JSON, confirmed...)
+		c.Assert(err, qt.IsNotNil)
+		var resp branchTTLError
+		c.Assert(json.Unmarshal([]byte(out), &resp), qt.IsNil)
+		c.Assert(resp.Code(), qt.Equals, "CONFIRMATION_REQUIRED")
+		c.Assert(resp.ConfirmationID, qt.Not(qt.Equals), id)
+		c.Assert(resp.Preview.Branches[1].ID, qt.Equals, "b3")
+
+		api.preview = `{"ttl":604800,"branches":[]}`
+		_, err = api.run(t, printer.Human, confirmed...)
+		c.Assert(err, qt.ErrorMatches, `.*does not match.*`)
 		c.Assert(api.calls, qt.DeepEquals, []string{"GET", preview, "GET", preview})
 	})
 
 	t.Run("saves the default then applies to the previewed branches", func(t *testing.T) {
 		c := qt.New(t)
 		api := &ttlAPI{saved: "null", preview: ttlPreviewJSON}
-		out, err := api.run(t, printer.JSON, forced...)
+		out, err := api.run(t, printer.JSON, confirmed...)
 		c.Assert(err, qt.IsNil)
 		c.Assert(api.calls, qt.DeepEquals, []string{"GET", preview, save, apply})
 		c.Assert(out, qt.Contains, `"feature-y"`)
@@ -112,7 +133,7 @@ func TestDatabase_ApplyBranchTTL(t *testing.T) {
 	t.Run("applies the saved default without rewriting it", func(t *testing.T) {
 		c := qt.New(t)
 		api := &ttlAPI{saved: "604800", preview: ttlPreviewJSON}
-		out, err := api.run(t, printer.CSV, "--apply-to-existing-branches", "--force")
+		out, err := api.run(t, printer.CSV, "--apply-to-existing-branches", "--confirm", id)
 		c.Assert(err, qt.IsNil)
 		c.Assert(api.calls, qt.DeepEquals, []string{"GET", "GET /branch-ttl-preview", apply})
 		c.Assert(out, qt.Contains, "feature-x,2026-11-01T10:00:00Z,none,2027-01-06T19:00:00Z,false")
@@ -130,12 +151,12 @@ func TestDatabase_ApplyBranchTTL(t *testing.T) {
 	t.Run("reloads the preview on conflict", func(t *testing.T) {
 		c := qt.New(t)
 		api := &ttlAPI{saved: "null", preview: ttlPreviewJSON, conflict: true}
-		out, err := api.run(t, printer.Human, forced...)
+		out, err := api.run(t, printer.Human, confirmed...)
 		c.Assert(err, qt.ErrorMatches, `the default branch TTL was saved.*no longer eligible.*`)
 		c.Assert(out, qt.Contains, "Updated preview:")
 		c.Assert(api.calls, qt.DeepEquals, []string{"GET", preview, save, apply, preview})
 
-		out, err = api.run(t, printer.JSON, forced...)
+		out, err = api.run(t, printer.JSON, confirmed...)
 		c.Assert(err, qt.IsNotNil)
 		var resp branchTTLError
 		c.Assert(json.Unmarshal([]byte(out), &resp), qt.IsNil)
@@ -149,7 +170,8 @@ func TestDatabase_ApplyBranchTTL(t *testing.T) {
 		for _, bad := range [][]string{
 			{"--apply-to-existing-branches", "--default-branch-ttl", "never"},
 			{"--apply-to-existing-branches", "--new-name", "other"},
-			{"--default-branch-ttl", "7d", "--force"},
+			{"--default-branch-ttl", "7d", "--confirm", id},
+			{"--apply-to-existing-branches", "--confirm", ""},
 		} {
 			_, err := api.run(t, printer.Human, bad...)
 			c.Assert(err, qt.IsNotNil)

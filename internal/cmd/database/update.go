@@ -27,7 +27,7 @@ func UpdateCmd(ch *cmdutil.Helper) *cobra.Command {
 		multipleAdminsRequiredForDeletion bool
 		defaultBranchTTL                  string
 		applyToExisting                   bool
-		force                             bool
+		confirm                           string
 	}
 
 	cmd := &cobra.Command{
@@ -115,8 +115,13 @@ Flags marked "Vitess only" are rejected for PostgreSQL databases.`,
 			if flags.applyToExisting && changed {
 				return fmt.Errorf("--apply-to-existing-branches cannot be combined with other settings flags")
 			}
-			if flags.force && !flags.applyToExisting {
-				return fmt.Errorf("--force requires --apply-to-existing-branches")
+			if cmd.Flags().Changed("confirm") {
+				if !flags.applyToExisting {
+					return fmt.Errorf("--confirm requires --apply-to-existing-branches")
+				}
+				if flags.confirm == "" {
+					return fmt.Errorf("--confirm requires the confirmation ID from a preview")
+				}
 			}
 			if cmd.Flags().Changed("default-branch-ttl") {
 				ttl, err := cmdutil.ParseBranchTTL("default-branch-ttl", flags.defaultBranchTTL)
@@ -140,7 +145,7 @@ Flags marked "Vitess only" are rejected for PostgreSQL databases.`,
 			}
 
 			if flags.applyToExisting {
-				return applyBranchTTL(ctx, ch, client, req, flags.force)
+				return applyBranchTTL(ctx, ch, client, req, flags.confirm)
 			}
 
 			if len(vitessFlags) > 0 {
@@ -205,8 +210,8 @@ Flags marked "Vitess only" are rejected for PostgreSQL databases.`,
 
 	cmd.Flags().StringVar(&flags.defaultBranchTTL, "default-branch-ttl", "", `Default idle period after which new development branches are deleted, between 1h and 90d (for example 7d), or "never"`)
 	cmd.Flags().BoolVar(&flags.applyToExisting, "apply-to-existing-branches", false, "Also apply the default branch TTL to existing development branches, after a preview and confirmation")
-	cmd.Flags().BoolVar(&flags.force, "force", false, "Apply the default branch TTL to existing branches without confirmation")
-	for _, name := range []string{"default-branch-ttl", "apply-to-existing-branches", "force"} {
+	cmd.Flags().StringVar(&flags.confirm, "confirm", "", "Confirm applying the default branch TTL to the previewed branches, using the confirmation ID from the preview")
+	for _, name := range []string{"default-branch-ttl", "apply-to-existing-branches", "confirm"} {
 		_ = cmd.Flags().MarkHidden(name)
 	}
 
