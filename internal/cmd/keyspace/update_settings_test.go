@@ -1230,6 +1230,7 @@ func TestKeyspace_UpdateSettingsCmd_StorageIO(t *testing.T) {
 	ts := time.Now()
 	iops := int64(6000)
 	throughput := int64(500)
+	configurable := true
 
 	updatedKs := &ps.Keyspace{
 		ID:        "ks1",
@@ -1237,11 +1238,14 @@ func TestKeyspace_UpdateSettingsCmd_StorageIO(t *testing.T) {
 		CreatedAt: ts,
 		UpdatedAt: ts,
 		Storage: &ps.KeyspaceStorage{
-			StorageBytes:          107374182400,
-			MaxStorageBytes:       4398046511104,
-			DiskScalingStrategy:   "grow",
-			StorageIOPS:           &iops,
-			StorageThroughputMiBs: &throughput,
+			StorageBytes:        107374182400,
+			MaxStorageBytes:     4398046511104,
+			DiskScalingStrategy: "grow",
+			KeyspaceStorageIO: ps.KeyspaceStorageIO{
+				IOConfigurable:        &configurable,
+				StorageIOPS:           &iops,
+				StorageThroughputMiBs: &throughput,
+			},
 		},
 	}
 
@@ -1290,6 +1294,7 @@ func TestKeyspace_UpdateSettingsCmd_StorageIOMustBePositive(t *testing.T) {
 		{arg: "--storage-iops=-1", wantErr: "--storage-iops must be greater than 0"},
 		{arg: "--storage-throughput=0", wantErr: "--storage-throughput must be greater than 0"},
 		{arg: "--storage-throughput=-1", wantErr: "--storage-throughput must be greater than 0"},
+		{arg: "--rdonly-storage-iops=0", wantErr: "--rdonly-storage-iops must be greater than 0"},
 		{arg: "--storage-iops=9223372036854775808", wantErr: `invalid argument "9223372036854775808" for "--storage-iops" flag: .*`},
 	}
 
@@ -1323,13 +1328,17 @@ func TestKeyspace_UpdateSettingsCmd_StorageIOMustBePositive(t *testing.T) {
 func TestKeyspace_UpdateSettingsCmd_SingleStorageIOFlag(t *testing.T) {
 	iops := int64(6000)
 	throughput := int64(250)
+	configurable := true
+	io := ps.KeyspaceStorageIO{IOConfigurable: &configurable, StorageIOPS: &iops, StorageThroughputMiBs: &throughput}
 
 	tests := []struct {
 		arg      string
 		wantBody string
 	}{
-		{arg: "--storage-iops=6000", wantBody: `{"storage_iops":6000}`},
-		{arg: "--storage-throughput=250", wantBody: `{"storage_throughput_mibs":250}`},
+		{arg: "--storage-iops=6000", wantBody: `{"storage":{"storage_iops":6000}}`},
+		{arg: "--storage-throughput=250", wantBody: `{"storage":{"storage_throughput_mibs":250}}`},
+		{arg: "--rdonly-storage-iops=6000", wantBody: `{"rdonly_storage":{"storage_iops":6000}}`},
+		{arg: "--rdonly-storage-throughput=250", wantBody: `{"rdonly_storage":{"storage_throughput_mibs":250}}`},
 	}
 
 	for _, tt := range tests {
@@ -1343,22 +1352,15 @@ func TestKeyspace_UpdateSettingsCmd_SingleStorageIOFlag(t *testing.T) {
 
 			svc := &mock.KeyspacesService{
 				UpdateSettingsFn: func(ctx context.Context, req *ps.UpdateKeyspaceSettingsRequest) (*ps.Keyspace, error) {
-					c.Assert(req.Throttler, qt.IsNil)
-					c.Assert(req.VReplicationFlags, qt.IsNil)
-					c.Assert(req.ReplicationDurabilityConstraints, qt.IsNil)
-					c.Assert(req.MaxRollout, qt.IsNil)
-
-					body, err := json.Marshal(req.Storage)
+					body, err := json.Marshal(req)
 					c.Assert(err, qt.IsNil)
 					c.Assert(string(body), qt.Equals, tt.wantBody)
 
 					return &ps.Keyspace{
-						ID:   "ks1",
-						Name: "sharded",
-						Storage: &ps.KeyspaceStorage{
-							StorageIOPS:           &iops,
-							StorageThroughputMiBs: &throughput,
-						},
+						ID:            "ks1",
+						Name:          "sharded",
+						Storage:       &ps.KeyspaceStorage{KeyspaceStorageIO: io},
+						RdonlyStorage: &io,
 					}, nil
 				},
 			}
@@ -1383,6 +1385,8 @@ func TestKeyspace_UpdateSettingsCmd_SingleStorageIOFlag(t *testing.T) {
 func TestKeyspace_UpdateSettingsCmd_StorageIONotApplied(t *testing.T) {
 	iops := int64(3000)
 	throughput := int64(125)
+	configurable := true
+	io := ps.KeyspaceStorageIO{IOConfigurable: &configurable, StorageIOPS: &iops, StorageThroughputMiBs: &throughput}
 
 	tests := []struct {
 		name    string
@@ -1412,14 +1416,28 @@ func TestKeyspace_UpdateSettingsCmd_StorageIONotApplied(t *testing.T) {
 		{
 			name:    "iops differs from the request",
 			args:    []string{"--storage-iops=6000"},
-			storage: &ps.KeyspaceStorage{StorageIOPS: &iops, StorageThroughputMiBs: &throughput},
+			storage: &ps.KeyspaceStorage{KeyspaceStorageIO: io},
 			wantErr: "--storage-iops was not applied: the keyspace reports 3000 instead of 6000. Any other requested settings were applied",
 		},
 		{
 			name:    "throughput differs from the request",
 			args:    []string{"--storage-throughput=500"},
-			storage: &ps.KeyspaceStorage{StorageIOPS: &iops, StorageThroughputMiBs: &throughput},
+			storage: &ps.KeyspaceStorage{KeyspaceStorageIO: io},
 			wantErr: "--storage-throughput was not applied: the keyspace reports 125 instead of 500. Any other requested settings were applied",
+		},
+		{
+			name:    "reset left out of the response",
+			args:    []string{"--reset-storage-iops"},
+			storage: &ps.KeyspaceStorage{DiskScalingStrategy: "grow"},
+			wantErr: "--reset-storage-iops was not applied: configurable disk IOPS and throughput are not enabled for this keyspace. Any other requested settings were applied",
+		},
+		{
+			// The rdonly values are checked against rdonly_storage, not the
+			// keyspace's own storage.
+			name:    "rdonly storage left out of the response",
+			args:    []string{"--rdonly-storage-iops=3000"},
+			storage: &ps.KeyspaceStorage{KeyspaceStorageIO: io},
+			wantErr: "--rdonly-storage-iops was not applied: .*",
 		},
 	}
 
@@ -1977,31 +1995,53 @@ func TestKeyspace_UpdateSettingsCmd_ErrorNotFound(t *testing.T) {
 func TestKeyspace_UpdateSettingsCmd_ResetStorageIO(t *testing.T) {
 	iops := int64(3000)
 	throughput := int64(125)
+	configurable := true
+	notConfigurable := false
+	defaults := ps.KeyspaceStorageIO{IOConfigurable: &configurable, StorageIOPS: &iops, StorageThroughputMiBs: &throughput}
 
 	tests := []struct {
 		name     string
 		args     []string
+		io       ps.KeyspaceStorageIO
 		wantBody string
 	}{
 		{
 			name:     "reset iops",
 			args:     []string{"--reset-storage-iops"},
+			io:       defaults,
 			wantBody: `{"storage":{"storage_iops":null}}`,
 		},
 		{
 			name:     "reset throughput",
 			args:     []string{"--reset-storage-throughput"},
+			io:       defaults,
 			wantBody: `{"storage":{"storage_throughput_mibs":null}}`,
 		},
 		{
 			name:     "reset both",
 			args:     []string{"--reset-storage-iops", "--reset-storage-throughput"},
+			io:       defaults,
 			wantBody: `{"storage":{"storage_iops":null,"storage_throughput_mibs":null}}`,
 		},
 		{
 			name:     "reset iops and set throughput",
 			args:     []string{"--reset-storage-iops", "--storage-throughput=125"},
+			io:       defaults,
 			wantBody: `{"storage":{"storage_iops":null,"storage_throughput_mibs":125}}`,
+		},
+		{
+			// io2 disks have no throughput setting, so the API accepts the
+			// reset and keeps returning null.
+			name:     "reset throughput without a default",
+			args:     []string{"--reset-storage-throughput"},
+			io:       ps.KeyspaceStorageIO{IOConfigurable: &notConfigurable, StorageIOPS: &iops},
+			wantBody: `{"storage":{"storage_throughput_mibs":null}}`,
+		},
+		{
+			name:     "reset rdonly iops and throughput",
+			args:     []string{"--reset-rdonly-storage-iops", "--reset-rdonly-storage-throughput"},
+			io:       defaults,
+			wantBody: `{"rdonly_storage":{"storage_iops":null,"storage_throughput_mibs":null}}`,
 		},
 	}
 
@@ -2015,19 +2055,15 @@ func TestKeyspace_UpdateSettingsCmd_ResetStorageIO(t *testing.T) {
 			p.SetResourceOutput(&buf)
 
 			updatedKs := &ps.Keyspace{
-				ID:   "ks1",
-				Name: "sharded",
-				Storage: &ps.KeyspaceStorage{
-					StorageIOPS:           &iops,
-					StorageThroughputMiBs: &throughput,
-				},
+				ID:            "ks1",
+				Name:          "sharded",
+				Storage:       &ps.KeyspaceStorage{KeyspaceStorageIO: tt.io},
+				RdonlyStorage: &tt.io,
 			}
 
 			svc := &mock.KeyspacesService{
 				UpdateSettingsFn: func(ctx context.Context, req *ps.UpdateKeyspaceSettingsRequest) (*ps.Keyspace, error) {
-					body, err := json.Marshal(struct {
-						Storage *ps.KeyspaceStorageUpdate `json:"storage"`
-					}{req.Storage})
+					body, err := json.Marshal(req)
 					c.Assert(err, qt.IsNil)
 					c.Assert(string(body), qt.Equals, tt.wantBody)
 					return updatedKs, nil
@@ -2050,34 +2086,6 @@ func TestKeyspace_UpdateSettingsCmd_ResetStorageIO(t *testing.T) {
 			c.Assert(buf.String(), qt.JSONEquals, updatedKs)
 		})
 	}
-}
-
-func TestKeyspace_UpdateSettingsCmd_ResetStorageIONotApplied(t *testing.T) {
-	c := qt.New(t)
-
-	format := printer.JSON
-	p := printer.NewPrinter(&format)
-
-	// The API leaves the values out when configurable disk I/O is not
-	// enabled for the organization.
-	svc := &mock.KeyspacesService{
-		UpdateSettingsFn: func(ctx context.Context, req *ps.UpdateKeyspaceSettingsRequest) (*ps.Keyspace, error) {
-			return &ps.Keyspace{ID: "ks1", Name: "sharded", Storage: &ps.KeyspaceStorage{DiskScalingStrategy: "grow"}}, nil
-		},
-	}
-
-	ch := &cmdutil.Helper{
-		Printer: p,
-		Config:  &config.Config{Organization: "planetscale"},
-		Client: func() (*ps.Client, error) {
-			return &ps.Client{Keyspaces: svc}, nil
-		},
-	}
-
-	cmd := UpdateSettingsCmd(ch)
-	cmd.SetArgs([]string{"planetscale", "main", "sharded", "--reset-storage-iops"})
-	err := cmd.Execute()
-	c.Assert(err, qt.ErrorMatches, "--reset-storage-iops was not applied: configurable disk IOPS and throughput are not enabled for this keyspace. Any other requested settings were applied")
 }
 
 func TestKeyspace_UpdateSettingsCmd_SetAndResetStorageIO(t *testing.T) {
@@ -2127,7 +2135,7 @@ func TestKeyspace_UpdateSettingsCmd_StorageIOFlagsHidden(t *testing.T) {
 	c := qt.New(t)
 
 	cmd := UpdateSettingsCmd(&cmdutil.Helper{})
-	for _, name := range []string{"storage-iops", "storage-throughput", "reset-storage-iops", "reset-storage-throughput"} {
+	for _, name := range []string{"storage-iops", "storage-throughput", "reset-storage-iops", "reset-storage-throughput", "rdonly-storage-iops", "rdonly-storage-throughput", "reset-rdonly-storage-iops", "reset-rdonly-storage-throughput"} {
 		flag := cmd.Flags().Lookup(name)
 		c.Assert(flag, qt.IsNotNil, qt.Commentf("flag %s", name))
 		c.Assert(flag.Hidden, qt.IsTrue, qt.Commentf("flag %s", name))

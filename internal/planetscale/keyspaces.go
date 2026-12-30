@@ -31,7 +31,9 @@ type Keyspace struct {
 	MaxRollout                       *int                              `json:"max_rollout"`
 	Throttler                        *KeyspaceThrottler                `json:"throttler"`
 	Storage                          *KeyspaceStorage                  `json:"storage"`
-	ReadOnlyRegions                  []*ReadOnlyRegionKeyspace         `json:"read_only_regions"`
+	// RdonlyStorage is nil when the keyspace has no rdonly replicas.
+	RdonlyStorage   *KeyspaceStorageIO        `json:"rdonly_storage,omitempty"`
+	ReadOnlyRegions []*ReadOnlyRegionKeyspace `json:"read_only_regions"`
 }
 
 // KeyspaceStorage describes the disk storage configuration for a keyspace's
@@ -48,13 +50,20 @@ type KeyspaceStorage struct {
 	// DiskScalingStrategy is the disk scaling strategy: "grow", "disable" or
 	// "shrink".
 	DiskScalingStrategy string `json:"disk_scaling_strategy"`
+	KeyspaceStorageIO
+}
+
+// KeyspaceStorageIO describes the IOPS and throughput of a group of disks. It
+// is only returned when configurable disk I/O is enabled for the organization.
+type KeyspaceStorageIO struct {
 	// IOConfigurable is true when IOPS and throughput can be configured for
-	// the keyspace's disks. It and the fields below are only returned when
-	// configurable disk I/O is enabled for the organization.
+	// the disks.
 	IOConfigurable *bool `json:"io_configurable,omitempty"`
-	// StorageIOPS is the provisioned IOPS for each disk: the keyspace
-	// override, else the storage class default. Null when the storage has no
-	// provisioned IOPS.
+	// IOUnavailableReason says why IOPS and throughput cannot be configured.
+	// Null when IOConfigurable.
+	IOUnavailableReason *string `json:"io_unavailable_reason,omitempty"`
+	// StorageIOPS is the provisioned IOPS for each disk: the override, else
+	// the storage class default. Null when the storage has no IOPS setting.
 	StorageIOPS *int64 `json:"storage_iops,omitempty"`
 	// StorageThroughputMiBs is the provisioned throughput in MiB/s for each
 	// disk, following the same rules as StorageIOPS.
@@ -276,6 +285,9 @@ type UpdateKeyspaceSettingsRequest struct {
 	Throttler                        *KeyspaceThrottler                `json:"throttler,omitempty"`
 	MaxRollout                       *int                              `json:"max_rollout,omitempty"`
 	Storage                          *KeyspaceStorageUpdate            `json:"storage,omitempty"`
+	// RdonlyStorage changes the disks of the rdonly replicas. The API only
+	// accepts IOPS and throughput for them.
+	RdonlyStorage *KeyspaceStorageUpdate `json:"rdonly_storage,omitempty"`
 }
 
 type ReplicationDurabilityConstraints struct {

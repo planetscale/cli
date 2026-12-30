@@ -120,33 +120,30 @@ func toKeyspaceSettings(ks *ps.Keyspace) *KeyspaceSettings {
 				settings.Storage.MaxStorageBytes += " (set by PlanetScale staff)"
 			}
 		}
-		// The API only returns IOPS and throughput when configurable disk I/O
-		// is enabled for the organization, and then reports the storage class
-		// default unless the keyspace overrides it. Without the fields the
-		// columns stay empty, because the disks still have the default IOPS
-		// and "not set" would read as none. Null means the storage has no
-		// provisioned IOPS or throughput.
-		if ks.Storage.IOConfigurable != nil {
-			settings.Storage.IOPS = "none"
-			settings.Storage.Throughput = "none"
-		}
-		if ks.Storage.StorageIOPS != nil {
-			settings.Storage.IOPS = strconv.FormatInt(*ks.Storage.StorageIOPS, 10)
-		}
-		if ks.Storage.StorageThroughputMiBs != nil {
-			settings.Storage.Throughput = fmt.Sprintf("%d MiB/s", *ks.Storage.StorageThroughputMiBs)
-		}
-		// The API reports the storage class default even when the values
-		// cannot be changed, so the table says so.
-		if ks.Storage.IOConfigurable != nil && !*ks.Storage.IOConfigurable {
-			if ks.Storage.StorageIOPS != nil {
-				settings.Storage.IOPS += " (not configurable)"
-			}
-			if ks.Storage.StorageThroughputMiBs != nil {
-				settings.Storage.Throughput += " (not configurable)"
-			}
-		}
+		settings.Storage.IOPS, settings.Storage.Throughput = storageIOCells(&ks.Storage.KeyspaceStorageIO)
+	}
+
+	if ks.RdonlyStorage != nil {
+		settings.RdonlyStorage.IOPS, settings.RdonlyStorage.Throughput = storageIOCells(ks.RdonlyStorage)
 	}
 
 	return settings
+}
+
+// storageIOCells formats IOPS and throughput for display. The API reports the
+// storage class default unless it is overridden. A value it leaves out stays
+// empty, because the disks can still have IOPS and throughput that the API does
+// not know, and "none" or "not set" would say otherwise.
+func storageIOCells(io *ps.KeyspaceStorageIO) (iops, throughput string) {
+	suffix := ""
+	if io.IOConfigurable != nil && !*io.IOConfigurable {
+		suffix = " (not configurable)"
+	}
+	if io.StorageIOPS != nil {
+		iops = strconv.FormatInt(*io.StorageIOPS, 10) + suffix
+	}
+	if io.StorageThroughputMiBs != nil {
+		throughput = fmt.Sprintf("%d MiB/s", *io.StorageThroughputMiBs) + suffix
+	}
+	return iops, throughput
 }

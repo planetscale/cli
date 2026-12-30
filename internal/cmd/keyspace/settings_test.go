@@ -270,49 +270,45 @@ func TestBuildKeyspaceSettings(t *testing.T) {
 	configurable := true
 	iops := int64(6000)
 	throughput := int64(500)
+	rdonlyIOPS := int64(8000)
+	rdonlyThroughput := int64(750)
 	ioKs := &ps.Keyspace{
 		ID:   "ks1",
 		Name: "test",
-		Storage: &ps.KeyspaceStorage{
+		Storage: &ps.KeyspaceStorage{KeyspaceStorageIO: ps.KeyspaceStorageIO{
 			IOConfigurable:        &configurable,
 			StorageIOPS:           &iops,
 			StorageThroughputMiBs: &throughput,
+		}},
+		RdonlyStorage: &ps.KeyspaceStorageIO{
+			IOConfigurable:        &configurable,
+			StorageIOPS:           &rdonlyIOPS,
+			StorageThroughputMiBs: &rdonlyThroughput,
 		},
 	}
 
 	ioSettings := toKeyspaceSettings(ioKs)
 	c.Assert(ioSettings.Storage.IOPS, qt.Equals, "6000")
 	c.Assert(ioSettings.Storage.Throughput, qt.Equals, "500 MiB/s")
+	c.Assert(ioSettings.RdonlyStorage.IOPS, qt.Equals, "8000")
+	c.Assert(ioSettings.RdonlyStorage.Throughput, qt.Equals, "750 MiB/s")
 
-	// Storage class defaults that cannot be changed are marked.
+	// Values that cannot be changed are marked, and null values stay empty. io2
+	// disks have IOPS but no throughput setting.
 	notConfigurable := false
 	fixedKs := &ps.Keyspace{
 		ID:   "ks1",
 		Name: "test",
-		Storage: &ps.KeyspaceStorage{
-			IOConfigurable:        &notConfigurable,
-			StorageIOPS:           &iops,
-			StorageThroughputMiBs: &throughput,
-		},
+		Storage: &ps.KeyspaceStorage{KeyspaceStorageIO: ps.KeyspaceStorageIO{
+			IOConfigurable: &notConfigurable,
+			StorageIOPS:    &iops,
+		}},
 	}
 
 	fixedSettings := toKeyspaceSettings(fixedKs)
 	c.Assert(fixedSettings.Storage.IOPS, qt.Equals, "6000 (not configurable)")
-	c.Assert(fixedSettings.Storage.Throughput, qt.Equals, "500 MiB/s (not configurable)")
-
-	// Null values mean the storage has no provisioned IOPS or throughput, so
-	// there is nothing to mark.
-	fixedNilKs := &ps.Keyspace{
-		ID:   "ks1",
-		Name: "test",
-		Storage: &ps.KeyspaceStorage{
-			IOConfigurable: &notConfigurable,
-		},
-	}
-
-	fixedNilSettings := toKeyspaceSettings(fixedNilKs)
-	c.Assert(fixedNilSettings.Storage.IOPS, qt.Equals, "none")
-	c.Assert(fixedNilSettings.Storage.Throughput, qt.Equals, "none")
+	c.Assert(fixedSettings.Storage.Throughput, qt.Equals, "")
+	c.Assert(fixedSettings.RdonlyStorage, qt.Equals, RdonlyStorage{})
 
 	// Without configurable disk I/O the API leaves the fields out, and the
 	// columns stay empty.

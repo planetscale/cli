@@ -676,7 +676,7 @@ func TestKeyspaces_UpdateSettingsStorageIO(t *testing.T) {
 		body = string(raw)
 
 		w.WriteHeader(200)
-		out := `{"type":"Keyspace","id":"thisisanid","name":"planetscale","storage":{"storage_bytes":107374182400,"max_storage_bytes":4398046511104,"disk_scaling_strategy":"grow","io_configurable":true,"storage_iops":6000,"storage_throughput_mibs":500,"max_storage_iops":10000}}`
+		out := `{"type":"Keyspace","id":"thisisanid","name":"planetscale","storage":{"storage_bytes":107374182400,"max_storage_bytes":4398046511104,"disk_scaling_strategy":"grow","io_configurable":true,"storage_iops":6000,"storage_throughput_mibs":500,"max_storage_iops":10000},"rdonly_storage":{"io_configurable":true,"io_unavailable_reason":null,"storage_iops":8000,"storage_throughput_mibs":750,"max_storage_iops":10000}}`
 		_, err = w.Write([]byte(out))
 		c.Assert(err, qt.IsNil)
 	}))
@@ -687,6 +687,7 @@ func TestKeyspaces_UpdateSettingsStorageIO(t *testing.T) {
 	ctx := context.Background()
 	iops := int64(6000)
 	throughput := int64(500)
+	rdonlyIOPS := int64(8000)
 
 	keyspace, err := client.Keyspaces.UpdateSettings(ctx, &UpdateKeyspaceSettingsRequest{
 		Organization: "foo",
@@ -697,15 +698,22 @@ func TestKeyspaces_UpdateSettingsStorageIO(t *testing.T) {
 			StorageIOPS:           &iops,
 			StorageThroughputMiBs: &throughput,
 		},
+		RdonlyStorage: &KeyspaceStorageUpdate{
+			StorageIOPS:                &rdonlyIOPS,
+			ResetStorageThroughputMiBs: true,
+		},
 	})
 
 	c.Assert(err, qt.IsNil)
-	c.Assert(strings.TrimSpace(body), qt.Equals, `{"storage":{"storage_iops":6000,"storage_throughput_mibs":500}}`)
+	c.Assert(strings.TrimSpace(body), qt.Equals, `{"storage":{"storage_iops":6000,"storage_throughput_mibs":500},"rdonly_storage":{"storage_iops":8000,"storage_throughput_mibs":null}}`)
 	c.Assert(keyspace.Storage, qt.Not(qt.IsNil))
 	c.Assert(*keyspace.Storage.IOConfigurable, qt.IsTrue)
 	c.Assert(*keyspace.Storage.StorageIOPS, qt.Equals, int64(6000))
 	c.Assert(*keyspace.Storage.StorageThroughputMiBs, qt.Equals, int64(500))
 	c.Assert(*keyspace.Storage.MaxStorageIOPS, qt.Equals, int64(10000))
+	c.Assert(keyspace.RdonlyStorage, qt.Not(qt.IsNil))
+	c.Assert(*keyspace.RdonlyStorage.StorageIOPS, qt.Equals, int64(8000))
+	c.Assert(*keyspace.RdonlyStorage.StorageThroughputMiBs, qt.Equals, int64(750))
 }
 
 func TestKeyspaces_GetStorageIONotConfigurable(t *testing.T) {
@@ -715,7 +723,7 @@ func TestKeyspaces_GetStorageIONotConfigurable(t *testing.T) {
 	// default, with a null maximum.
 	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(200)
-		out := `{"type":"Keyspace","id":"thisisanid","name":"planetscale","storage":{"disk_scaling_strategy":"grow","io_configurable":false,"storage_iops":3000,"storage_throughput_mibs":125,"max_storage_iops":null}}`
+		out := `{"type":"Keyspace","id":"thisisanid","name":"planetscale","storage":{"disk_scaling_strategy":"grow","io_configurable":false,"io_unavailable_reason":"IOPS and throughput settings are only available on AWS","storage_iops":3000,"storage_throughput_mibs":125,"max_storage_iops":null}}`
 		_, err := w.Write([]byte(out))
 		c.Assert(err, qt.IsNil)
 	}))
@@ -733,6 +741,7 @@ func TestKeyspaces_GetStorageIONotConfigurable(t *testing.T) {
 	c.Assert(err, qt.IsNil)
 	c.Assert(keyspace.Storage, qt.Not(qt.IsNil))
 	c.Assert(*keyspace.Storage.IOConfigurable, qt.IsFalse)
+	c.Assert(*keyspace.Storage.IOUnavailableReason, qt.Equals, "IOPS and throughput settings are only available on AWS")
 	c.Assert(*keyspace.Storage.StorageIOPS, qt.Equals, int64(3000))
 	c.Assert(*keyspace.Storage.StorageThroughputMiBs, qt.Equals, int64(125))
 	c.Assert(keyspace.Storage.MaxStorageIOPS, qt.IsNil)

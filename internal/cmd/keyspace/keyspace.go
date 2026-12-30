@@ -64,6 +64,7 @@ type KeyspaceSettings struct {
 	MaxRollout                              string            `header:"max rollout" json:"max_rollout"`
 	Throttler                               Throttler         `header:"inline" json:"throttler"`
 	Storage                                 Storage           `header:"inline" json:"storage"`
+	RdonlyStorage                           RdonlyStorage     `header:"inline" json:"rdonly_storage"`
 
 	orig *ps.Keyspace
 }
@@ -93,6 +94,11 @@ type Storage struct {
 	MaxStorageBytes     string `header:"max storage" json:"max_storage_bytes"`
 	IOPS                string `header:"iops" json:"iops"`
 	Throughput          string `header:"throughput" json:"throughput"`
+}
+
+type RdonlyStorage struct {
+	IOPS       string `header:"rdonly iops" json:"rdonly_iops"`
+	Throughput string `header:"rdonly throughput" json:"rdonly_throughput"`
 }
 
 func toKeyspaces(keyspaces []*ps.Keyspace) []*Keyspace {
