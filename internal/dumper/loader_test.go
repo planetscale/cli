@@ -296,6 +296,49 @@ func TestRestoreViews_EscapesGeneratedIdentifiers(t *testing.T) {
 	c.Assert(err, qt.IsNil)
 }
 
+func TestRestoreViews_AllowDifferentDestination(t *testing.T) {
+	c := qt.New(t)
+
+	// The mock server rejects any query that is not listed here, such as a USE
+	// of the database the dump was taken from.
+	fakedbs := newMockMySQLHandler()
+	address := startMockMySQLServer(t, fakedbs)
+	fakedbs.AddQuery("USE `newdb`", &sqltypes.Result{})
+	fakedbs.AddQuery("SET FOREIGN_KEY_CHECKS=0", &sqltypes.Result{})
+	fakedbs.AddQuery("DROP VIEW IF EXISTS `newdb`.`report`", &sqltypes.Result{})
+	fakedbs.AddQuery("CREATE VIEW `report` AS SELECT 1", &sqltypes.Result{})
+
+	tempDir := c.TempDir()
+	viewFile := filepath.Join(tempDir, "olddb.report-schema-view.sql")
+	err := os.WriteFile(viewFile, []byte("CREATE VIEW `report` AS SELECT 1;"), 0644)
+	c.Assert(err, qt.IsNil)
+
+	cfg := &Config{
+		Database:                  "newdb",
+		Outdir:                    tempDir,
+		User:                      "mock",
+		Password:                  "mock",
+		Threads:                   1,
+		Address:                   address,
+		IntervalMs:                500,
+		OverwriteTables:           true,
+		AllowDifferentDestination: true,
+	}
+	loader, err := NewLoader(cfg)
+	c.Assert(err, qt.IsNil)
+
+	pool, err := NewPool(loader.log, cfg.Threads, cfg.Address, cfg.User, cfg.Password, cfg.SessionVars, "")
+	c.Assert(err, qt.IsNil)
+	defer pool.Close()
+
+	conn := pool.Get()
+	defer pool.Put(conn)
+
+	err = loader.restoreViews(cfg.OverwriteTables, []string{viewFile}, conn)
+	c.Assert(err, qt.IsNil)
+	c.Assert(fakedbs.GetQueryCalledNum("CREATE VIEW `report` AS SELECT 1"), qt.Equals, 1)
+}
+
 func TestRestoreTable_EscapesUseDatabase(t *testing.T) {
 	c := qt.New(t)
 

@@ -402,7 +402,7 @@ func (l *Loader) restoreViews(overwrite bool, views []string, conn *Connection) 
 	for idx, viewFilename := range views {
 		base := filepath.Base(viewFilename)
 		name := strings.TrimSuffix(base, viewSuffix)
-		db := strings.Split(name, ".")[0]
+		db := l.databaseNameFromFilename(name)
 		view := strings.Split(name, ".")[1]
 		name = fmt.Sprintf("%s.%s", quoteIdentifier(db), quoteIdentifier(view))
 
