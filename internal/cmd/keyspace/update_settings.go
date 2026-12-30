@@ -264,6 +264,13 @@ func UpdateSettingsCmd(ch *cmdutil.Helper) *cobra.Command {
 	flags.storageIO.register(cmd, "keyspace disk", "storage")
 	flags.rdonlyStorageIO.register(cmd, "rdonly replica disk", "rdonly_storage")
 
+	// The interactive form does not cover IOPS and throughput. These flags
+	// are new, so unlike the older flags they are rejected with
+	// --interactive instead of ignored.
+	for _, flag := range append(flags.storageIO.flagNames(), flags.rdonlyStorageIO.flagNames()...) {
+		cmd.MarkFlagsMutuallyExclusive("interactive", flag)
+	}
+
 	_ = cmd.RegisterFlagCompletionFunc("disk-scaling-strategy", cobra.FixedCompletions(diskScalingStrategies, cobra.ShellCompDirectiveNoFileComp))
 
 	return cmd

@@ -79,6 +79,14 @@ type ReadOnlyRegionKeyspace struct {
 	ClusterName        string `json:"cluster_name"`
 	ClusterDisplayName string `json:"cluster_display_name"`
 	Replicas           int    `json:"replicas"`
+	// Storage describes the keyspace's disks in this region. It is only
+	// returned when configurable disk I/O is enabled for the organization.
+	Storage *ReadOnlyRegionStorage `json:"storage,omitempty"`
+}
+
+type ReadOnlyRegionStorage struct {
+	StorageBytes int64 `json:"storage_bytes"`
+	KeyspaceStorageIO
 }
 
 type ReadOnlyRegionKeyspaceConfig struct {
@@ -192,6 +200,17 @@ type GetKeyspaceVSchemaRequest struct {
 	Database     string `json:"-"`
 	Branch       string `json:"-"`
 	Keyspace     string `json:"-"`
+}
+
+// UpdateReadOnlyRegionStorageRequest changes the disks of a keyspace in one
+// read-only region. The API only accepts IOPS and throughput for them.
+type UpdateReadOnlyRegionStorageRequest struct {
+	Organization string                 `json:"-"`
+	Database     string                 `json:"-"`
+	Branch       string                 `json:"-"`
+	Keyspace     string                 `json:"-"`
+	Region       string                 `json:"-"`
+	Storage      *KeyspaceStorageUpdate `json:"storage"`
 }
 
 type UpdateKeyspaceVSchemaRequest struct {
@@ -360,6 +379,7 @@ type KeyspacesService interface {
 	Get(context.Context, *GetKeyspaceRequest) (*Keyspace, error)
 	Delete(context.Context, *DeleteKeyspaceRequest) (*KeyspaceDeletionRequest, error)
 	UpdateReadOnlyRegions(context.Context, *UpdateReadOnlyRegionsRequest) ([]*ReadOnlyRegionKeyspace, error)
+	UpdateReadOnlyRegionStorage(context.Context, *UpdateReadOnlyRegionStorageRequest) (*ReadOnlyRegionKeyspace, error)
 	VSchema(context.Context, *GetKeyspaceVSchemaRequest) (*VSchema, error)
 	UpdateVSchema(context.Context, *UpdateKeyspaceVSchemaRequest) (*VSchema, error)
 	Resize(context.Context, *ResizeKeyspaceRequest) (*KeyspaceResizeRequest, error)
@@ -439,6 +459,23 @@ func (s *keyspacesService) UpdateReadOnlyRegions(ctx context.Context, updateReq 
 	}
 
 	return regions, nil
+}
+
+// UpdateReadOnlyRegionStorage changes the IOPS and throughput of a keyspace's
+// disks in one read-only region.
+func (s *keyspacesService) UpdateReadOnlyRegionStorage(ctx context.Context, updateReq *UpdateReadOnlyRegionStorageRequest) (*ReadOnlyRegionKeyspace, error) {
+	pathStr := path.Join(keyspaceAPIPath(updateReq.Organization, updateReq.Database, updateReq.Branch, updateReq.Keyspace), "read-only-regions", updateReq.Region)
+	req, err := s.client.newRequest(http.MethodPatch, pathStr, updateReq)
+	if err != nil {
+		return nil, fmt.Errorf("error creating http request: %w", err)
+	}
+
+	region := &ReadOnlyRegionKeyspace{}
+	if err := s.client.do(ctx, req, region); err != nil {
+		return nil, err
+	}
+
+	return region, nil
 }
 
 // Create creates a keyspace for a branch

@@ -164,6 +164,44 @@ func TestKeyspaces_UpdateReadOnlyRegions(t *testing.T) {
 	}})
 }
 
+func TestKeyspaces_UpdateReadOnlyRegionStorage(t *testing.T) {
+	c := qt.New(t)
+	iops := int64(6000)
+
+	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		c.Assert(r.Method, qt.Equals, http.MethodPatch)
+		c.Assert(r.URL.Path, qt.Equals, "/v1/organizations/foo/databases/bar/branches/baz/keyspaces/main/read-only-regions/us-west")
+
+		body, err := io.ReadAll(r.Body)
+		c.Assert(err, qt.IsNil)
+		c.Assert(string(body), qt.JSONEquals, map[string]any{
+			"storage": map[string]any{"storage_iops": 6000, "storage_throughput_mibs": nil},
+		})
+
+		_, err = w.Write([]byte(`{"region":"us-west","replicas":2,"storage":{"storage_bytes":107374182400,"io_configurable":true,"io_unavailable_reason":null,"storage_iops":6000,"storage_throughput_mibs":125,"max_storage_iops":10000}}`))
+		c.Assert(err, qt.IsNil)
+	}))
+	defer ts.Close()
+
+	client, err := NewClient(WithBaseURL(ts.URL))
+	c.Assert(err, qt.IsNil)
+
+	region, err := client.Keyspaces.UpdateReadOnlyRegionStorage(context.Background(), &UpdateReadOnlyRegionStorageRequest{
+		Organization: "foo",
+		Database:     "bar",
+		Branch:       "baz",
+		Keyspace:     "main",
+		Region:       "us-west",
+		Storage:      &KeyspaceStorageUpdate{StorageIOPS: &iops, ResetStorageThroughputMiBs: true},
+	})
+
+	c.Assert(err, qt.IsNil)
+	c.Assert(region.Region, qt.Equals, "us-west")
+	c.Assert(region.Storage.StorageBytes, qt.Equals, int64(107374182400))
+	c.Assert(*region.Storage.StorageIOPS, qt.Equals, int64(6000))
+	c.Assert(*region.Storage.StorageThroughputMiBs, qt.Equals, int64(125))
+}
+
 func TestKeyspaces_Create(t *testing.T) {
 	c := qt.New(t)
 

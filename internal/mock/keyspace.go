@@ -16,6 +16,9 @@ type KeyspacesService struct {
 	UpdateReadOnlyRegionsFn        func(context.Context, *ps.UpdateReadOnlyRegionsRequest) ([]*ps.ReadOnlyRegionKeyspace, error)
 	UpdateReadOnlyRegionsFnInvoked bool
 
+	UpdateReadOnlyRegionStorageFn        func(context.Context, *ps.UpdateReadOnlyRegionStorageRequest) (*ps.ReadOnlyRegionKeyspace, error)
+	UpdateReadOnlyRegionStorageFnInvoked bool
+
 	VSchemaFn        func(context.Context, *ps.GetKeyspaceVSchemaRequest) (*ps.VSchema, error)
 	VSchemaFnInvoked bool
 
@@ -87,6 +90,11 @@ func (s *KeyspacesService) Get(ctx context.Context, req *ps.GetKeyspaceRequest) 
 func (s *KeyspacesService) UpdateReadOnlyRegions(ctx context.Context, req *ps.UpdateReadOnlyRegionsRequest) ([]*ps.ReadOnlyRegionKeyspace, error) {
 	s.UpdateReadOnlyRegionsFnInvoked = true
 	return s.UpdateReadOnlyRegionsFn(ctx, req)
+}
+
+func (s *KeyspacesService) UpdateReadOnlyRegionStorage(ctx context.Context, req *ps.UpdateReadOnlyRegionStorageRequest) (*ps.ReadOnlyRegionKeyspace, error) {
+	s.UpdateReadOnlyRegionStorageFnInvoked = true
+	return s.UpdateReadOnlyRegionStorageFn(ctx, req)
 }
 
 func (s *KeyspacesService) VSchema(ctx context.Context, req *ps.GetKeyspaceVSchemaRequest) (*ps.VSchema, error) {

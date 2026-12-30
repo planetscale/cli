@@ -15,6 +15,7 @@ import (
 	"github.com/planetscale/cli/internal/mock"
 	ps "github.com/planetscale/cli/internal/planetscale"
 	"github.com/planetscale/cli/internal/printer"
+	"github.com/spf13/cobra"
 )
 
 func TestKeyspace_UpdateSettingsCmd_OnlyVReplicationFlags(t *testing.T) {
@@ -2131,14 +2132,12 @@ func TestKeyspace_UpdateSettingsCmd_SetAndResetStorageIO(t *testing.T) {
 	}
 }
 
-func TestKeyspace_UpdateSettingsCmd_StorageIOFlagsHidden(t *testing.T) {
+func TestKeyspace_StorageIOFlagsHidden(t *testing.T) {
 	c := qt.New(t)
 
-	cmd := UpdateSettingsCmd(&cmdutil.Helper{})
-	for _, name := range []string{"storage-iops", "storage-throughput", "reset-storage-iops", "reset-storage-throughput", "rdonly-storage-iops", "rdonly-storage-throughput", "reset-rdonly-storage-iops", "reset-rdonly-storage-throughput"} {
-		flag := cmd.Flags().Lookup(name)
-		c.Assert(flag, qt.IsNotNil, qt.Commentf("flag %s", name))
-		c.Assert(flag.Hidden, qt.IsTrue, qt.Commentf("flag %s", name))
+	ch := &cmdutil.Helper{}
+	for _, cmd := range []*cobra.Command{UpdateSettingsCmd(ch), ReadOnlyRegionsUpdateCmd(ch)} {
+		c.Assert(cmd.Flags().FlagUsages(), qt.Not(qt.Matches), `(?s).*--[a-z-]*(iops|throughput).*`)
 	}
 }
 

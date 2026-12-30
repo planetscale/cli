@@ -80,6 +80,36 @@ func TestKeyspace_SettingsCmd(t *testing.T) {
 	c.Assert(buf.String(), qt.Not(qt.Equals), "")
 }
 
+func TestKeyspace_SettingsCmd_ReadOnlyRegionStorageIO(t *testing.T) {
+	c := qt.New(t)
+
+	iops, throughput := int64(6000), int64(500)
+	region := &ps.ReadOnlyRegionKeyspace{Region: "us-west"}
+	svc := &mock.KeyspacesService{
+		GetFn: func(_ context.Context, req *ps.GetKeyspaceRequest) (*ps.Keyspace, error) {
+			c.Assert(req.Full, qt.IsTrue)
+			return &ps.Keyspace{ReadOnlyRegions: []*ps.ReadOnlyRegionKeyspace{region}}, nil
+		},
+	}
+	run := func(format printer.Format) string {
+		var out bytes.Buffer
+		cmd := SettingsCmd(readOnlyRegionsTestHelper(format, svc, &out))
+		cmd.SetArgs([]string{"analytics", "main", "events"})
+		c.Assert(cmd.Execute(), qt.IsNil)
+		return out.String()
+	}
+
+	// Without configurable disk I/O the regions have no storage to show.
+	c.Assert(run(printer.Human), qt.Not(qt.Contains), "us-west")
+
+	region.Storage = &ps.ReadOnlyRegionStorage{
+		KeyspaceStorageIO: ps.KeyspaceStorageIO{StorageIOPS: &iops, StorageThroughputMiBs: &throughput},
+	}
+	c.Assert(run(printer.Human), qt.Matches, `(?s).*us-west +0 +6000 +500 MiB/s.*`)
+	// A second table would break CSV readers.
+	c.Assert(run(printer.CSV), qt.Not(qt.Contains), "us-west")
+}
+
 func TestKeyspace_SettingsCmd_NilSettings(t *testing.T) {
 	c := qt.New(t)
 

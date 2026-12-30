@@ -20,8 +20,12 @@ type storageIOFlags struct {
 	resetThroughput bool
 }
 
-// register adds the flags to cmd, which must already have an --interactive
-// flag. disks and field name the disks and the API object in the help text.
+func (f *storageIOFlags) flagNames() []string {
+	return []string{f.name + "-iops", f.name + "-throughput", "reset-" + f.name + "-iops", "reset-" + f.name + "-throughput"}
+}
+
+// register adds the flags to cmd. disks and field name the disks and the API
+// object in the help text.
 func (f *storageIOFlags) register(cmd *cobra.Command, disks, field string) {
 	iops, throughput := f.name+"-iops", f.name+"-throughput"
 	resetIOPS, resetThroughput := "reset-"+iops, "reset-"+throughput
@@ -34,16 +38,11 @@ func (f *storageIOFlags) register(cmd *cobra.Command, disks, field string) {
 	cmd.MarkFlagsMutuallyExclusive(iops, resetIOPS)
 	cmd.MarkFlagsMutuallyExclusive(throughput, resetThroughput)
 
-	for _, flag := range []string{iops, throughput, resetIOPS, resetThroughput} {
+	for _, flag := range f.flagNames() {
 		// Configurable disk IOPS and throughput are behind a feature flag on
 		// the API. Keep these flags hidden until that feature flag is fully
 		// rolled out.
 		_ = cmd.Flags().MarkHidden(flag)
-
-		// The interactive form does not cover IOPS and throughput. These flags
-		// are new, so unlike the older flags they are rejected with
-		// --interactive instead of ignored.
-		cmd.MarkFlagsMutuallyExclusive("interactive", flag)
 	}
 }
 
