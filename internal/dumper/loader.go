@@ -192,12 +192,21 @@ func (l *Loader) loadFiles(dir string) (*Files, error) {
 		l.cfg.Printer.Println("Collecting files from folder " + printer.BoldBlue(dir))
 	}
 
+	inventory, err := readDumpInventory(dir)
+	if err != nil {
+		return nil, err
+	}
 	if err := filepath.Walk(dir, func(path string, info os.FileInfo, err error) error {
 		if err != nil {
 			return fmt.Errorf("loader.file.walk.error:%+v", err)
 		}
 
 		if !info.IsDir() {
+			if inventory != nil && (strings.HasSuffix(path, tableSuffix) || unsupportedDataFilename.MatchString(filepath.Base(path))) {
+				if _, listed := inventory[path]; !listed {
+					return fmt.Errorf("%w: unexpected file %q", errDumpInventoryMismatch, path)
+				}
+			}
 			tbl := tableNameFromFilename(path)
 			switch {
 			case strings.HasSuffix(path, dbSuffix):
@@ -234,10 +243,21 @@ func (l *Loader) loadFiles(dir string) (*Files, error) {
 		}
 		return nil
 	}); err != nil {
-		if errors.Is(err, errUnsupportedDataFormat) {
+		if errors.Is(err, errUnsupportedDataFormat) || errors.Is(err, errDumpInventoryMismatch) {
 			return nil, err
 		}
 		return nil, fmt.Errorf("loader.file.walk.error:%+v", err)
+	}
+	if inventory == nil {
+		// The dump command creates its directory before writing metadata. A walk
+		// that started in that interval must not restore the files it raced with.
+		inventory, err := readDumpInventory(dir)
+		if err != nil {
+			return nil, err
+		}
+		if inventory != nil {
+			return nil, errors.New("dump completed during restore preflight; retry the restore")
+		}
 	}
 	return files, nil
 }

@@ -265,11 +265,13 @@ func dump(ch *cmdutil.Helper, cmd *cobra.Command, flags *dumpFlags, args []strin
 		dir = flags.output
 	}
 
-	if _, err := os.Stat(dir); err == nil {
-		return fmt.Errorf("backup directory already exists: %s", dir)
+	if err := os.MkdirAll(filepath.Dir(dir), 0o755); err != nil {
+		return err
 	}
-
-	if err := os.MkdirAll(dir, 0o755); err != nil {
+	if err := os.Mkdir(dir, 0o755); err != nil {
+		if os.IsExist(err) {
+			return fmt.Errorf("backup directory already exists: %s", dir)
+		}
 		return err
 	}
 
