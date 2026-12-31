@@ -2,6 +2,7 @@ package keyspace
 
 import (
 	"fmt"
+	"slices"
 	"strconv"
 
 	"github.com/dustin/go-humanize"
@@ -34,6 +35,7 @@ func SettingsCmd(ch *cmdutil.Helper) *cobra.Command {
 				Database:     database,
 				Branch:       branch,
 				Keyspace:     keyspace,
+				Full:         true,
 			})
 			if err != nil {
 				switch cmdutil.ErrCode(err) {
@@ -45,7 +47,18 @@ func SettingsCmd(ch *cmdutil.Helper) *cobra.Command {
 			}
 
 			end()
-			return ch.Printer.PrintResource(toKeyspaceSettings(ks))
+			if err := ch.Printer.PrintResource(toKeyspaceSettings(ks)); err != nil {
+				return err
+			}
+
+			// Each read-only region has its own IOPS and throughput. JSON
+			// already includes the regions, and CSV holds a single table, so
+			// there they are only in 'keyspace read-only-regions'.
+			hasStorage := func(r *ps.ReadOnlyRegionKeyspace) bool { return r.Storage != nil }
+			if ch.Printer.Format() == printer.Human && slices.ContainsFunc(ks.ReadOnlyRegions, hasStorage) {
+				return ch.Printer.PrintResource(toReadOnlyRegions(ks.ReadOnlyRegions))
+			}
+			return nil
 		},
 	}
 
@@ -120,7 +133,30 @@ func toKeyspaceSettings(ks *ps.Keyspace) *KeyspaceSettings {
 				settings.Storage.MaxStorageBytes += " (set by PlanetScale staff)"
 			}
 		}
+		settings.Storage.IOPS, settings.Storage.Throughput = storageIOCells(&ks.Storage.KeyspaceStorageIO)
+	}
+
+	if ks.RdonlyStorage != nil {
+		settings.RdonlyStorage.IOPS, settings.RdonlyStorage.Throughput = storageIOCells(ks.RdonlyStorage)
 	}
 
 	return settings
+}
+
+// storageIOCells formats IOPS and throughput for display. The API reports the
+// storage class default unless it is overridden. A value it leaves out stays
+// empty, because the disks can still have IOPS and throughput that the API does
+// not know, and "none" or "not set" would say otherwise.
+func storageIOCells(io *ps.KeyspaceStorageIO) (iops, throughput string) {
+	suffix := ""
+	if io.IOConfigurable != nil && !*io.IOConfigurable {
+		suffix = " (not configurable)"
+	}
+	if io.StorageIOPS != nil {
+		iops = strconv.FormatInt(*io.StorageIOPS, 10) + suffix
+	}
+	if io.StorageThroughputMiBs != nil {
+		throughput = fmt.Sprintf("%d MiB/s", *io.StorageThroughputMiBs) + suffix
+	}
+	return iops, throughput
 }

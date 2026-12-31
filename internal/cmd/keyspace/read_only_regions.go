@@ -67,6 +67,8 @@ type ReadOnlyRegion struct {
 	Region      string `header:"region" json:"region"`
 	ClusterSize string `header:"cluster_size" json:"cluster_name"`
 	Replicas    int    `header:"replicas" json:"replicas"`
+	IOPS        string `header:"iops" json:"iops"`
+	Throughput  string `header:"throughput" json:"throughput"`
 
 	orig *ps.ReadOnlyRegionKeyspace
 }
@@ -74,12 +76,16 @@ type ReadOnlyRegion struct {
 func toReadOnlyRegions(regions []*ps.ReadOnlyRegionKeyspace) []*ReadOnlyRegion {
 	out := make([]*ReadOnlyRegion, 0, len(regions))
 	for _, region := range regions {
-		out = append(out, &ReadOnlyRegion{
+		r := &ReadOnlyRegion{
 			Region:      region.Region,
 			ClusterSize: region.ClusterDisplayName,
 			Replicas:    region.Replicas,
 			orig:        region,
-		})
+		}
+		if region.Storage != nil {
+			r.IOPS, r.Throughput = storageIOCells(&region.Storage.KeyspaceStorageIO)
+		}
+		out = append(out, r)
 	}
 	return out
 }

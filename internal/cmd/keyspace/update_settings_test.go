@@ -3,7 +3,9 @@ package keyspace
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
+	"strings"
 	"testing"
 	"time"
 
@@ -13,6 +15,7 @@ import (
 	"github.com/planetscale/cli/internal/mock"
 	ps "github.com/planetscale/cli/internal/planetscale"
 	"github.com/planetscale/cli/internal/printer"
+	"github.com/spf13/cobra"
 )
 
 func TestKeyspace_UpdateSettingsCmd_OnlyVReplicationFlags(t *testing.T) {
@@ -1211,6 +1214,267 @@ func TestKeyspace_UpdateSettingsCmd_Storage(t *testing.T) {
 	c.Assert(buf.String(), qt.JSONEquals, updatedKs)
 }
 
+func TestKeyspace_UpdateSettingsCmd_StorageIO(t *testing.T) {
+	c := qt.New(t)
+
+	var buf bytes.Buffer
+	format := printer.JSON
+
+	p := printer.NewPrinter(&format)
+	p.SetResourceOutput(&buf)
+
+	org := "planetscale"
+	db := "planetscale"
+	branch := "main"
+	keyspace := "sharded"
+
+	ts := time.Now()
+	iops := int64(6000)
+	throughput := int64(500)
+	configurable := true
+
+	updatedKs := &ps.Keyspace{
+		ID:        "ks1",
+		Name:      keyspace,
+		CreatedAt: ts,
+		UpdatedAt: ts,
+		Storage: &ps.KeyspaceStorage{
+			StorageBytes:        107374182400,
+			MaxStorageBytes:     4398046511104,
+			DiskScalingStrategy: "grow",
+			KeyspaceStorageIO: ps.KeyspaceStorageIO{
+				IOConfigurable:        &configurable,
+				StorageIOPS:           &iops,
+				StorageThroughputMiBs: &throughput,
+			},
+		},
+	}
+
+	svc := &mock.KeyspacesService{
+		UpdateSettingsFn: func(ctx context.Context, req *ps.UpdateKeyspaceSettingsRequest) (*ps.Keyspace, error) {
+			c.Assert(req.Storage, qt.Not(qt.IsNil))
+			c.Assert(req.Storage.StorageIOPS, qt.Not(qt.IsNil))
+			c.Assert(*req.Storage.StorageIOPS, qt.Equals, iops)
+			c.Assert(req.Storage.StorageThroughputMiBs, qt.Not(qt.IsNil))
+			c.Assert(*req.Storage.StorageThroughputMiBs, qt.Equals, throughput)
+			c.Assert(req.Storage.DiskScalingStrategy, qt.IsNil)
+			c.Assert(req.Storage.MaxStorageBytes, qt.IsNil)
+			c.Assert(req.Storage.StorageBytes, qt.IsNil)
+			c.Assert(req.Throttler, qt.IsNil)
+
+			return updatedKs, nil
+		},
+	}
+
+	ch := &cmdutil.Helper{
+		Printer: p,
+		Config: &config.Config{
+			Organization: org,
+		},
+		Client: func() (*ps.Client, error) {
+			return &ps.Client{
+				Keyspaces: svc,
+			}, nil
+		},
+	}
+
+	cmd := UpdateSettingsCmd(ch)
+	cmd.SetArgs([]string{db, branch, keyspace, "--storage-iops=6000", "--storage-throughput=500"})
+	err := cmd.Execute()
+	c.Assert(err, qt.IsNil)
+	c.Assert(svc.UpdateSettingsFnInvoked, qt.IsTrue)
+	c.Assert(buf.String(), qt.JSONEquals, updatedKs)
+}
+
+func TestKeyspace_UpdateSettingsCmd_StorageIOMustBePositive(t *testing.T) {
+	tests := []struct {
+		arg     string
+		wantErr string
+	}{
+		{arg: "--storage-iops=0", wantErr: "--storage-iops must be greater than 0"},
+		{arg: "--storage-iops=-1", wantErr: "--storage-iops must be greater than 0"},
+		{arg: "--storage-throughput=0", wantErr: "--storage-throughput must be greater than 0"},
+		{arg: "--storage-throughput=-1", wantErr: "--storage-throughput must be greater than 0"},
+		{arg: "--rdonly-storage-iops=0", wantErr: "--rdonly-storage-iops must be greater than 0"},
+		{arg: "--storage-iops=9223372036854775808", wantErr: `invalid argument "9223372036854775808" for "--storage-iops" flag: .*`},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.arg, func(t *testing.T) {
+			c := qt.New(t)
+
+			format := printer.JSON
+			p := printer.NewPrinter(&format)
+
+			svc := &mock.KeyspacesService{}
+			ch := &cmdutil.Helper{
+				Printer: p,
+				Config:  &config.Config{Organization: "planetscale"},
+				Client: func() (*ps.Client, error) {
+					return &ps.Client{Keyspaces: svc}, nil
+				},
+			}
+
+			cmd := UpdateSettingsCmd(ch)
+			cmd.SetArgs([]string{"planetscale", "main", "sharded", tt.arg})
+			err := cmd.Execute()
+			c.Assert(err, qt.ErrorMatches, tt.wantErr)
+			c.Assert(svc.UpdateSettingsFnInvoked, qt.IsFalse)
+		})
+	}
+}
+
+// A single IOPS or throughput flag must leave the other value out of the
+// request, so the API keeps its current value.
+func TestKeyspace_UpdateSettingsCmd_SingleStorageIOFlag(t *testing.T) {
+	iops := int64(6000)
+	throughput := int64(250)
+	configurable := true
+	io := ps.KeyspaceStorageIO{IOConfigurable: &configurable, StorageIOPS: &iops, StorageThroughputMiBs: &throughput}
+
+	tests := []struct {
+		arg      string
+		wantBody string
+	}{
+		{arg: "--storage-iops=6000", wantBody: `{"storage":{"storage_iops":6000}}`},
+		{arg: "--storage-throughput=250", wantBody: `{"storage":{"storage_throughput_mibs":250}}`},
+		{arg: "--rdonly-storage-iops=6000", wantBody: `{"rdonly_storage":{"storage_iops":6000}}`},
+		{arg: "--rdonly-storage-throughput=250", wantBody: `{"rdonly_storage":{"storage_throughput_mibs":250}}`},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.arg, func(t *testing.T) {
+			c := qt.New(t)
+
+			var buf bytes.Buffer
+			format := printer.JSON
+			p := printer.NewPrinter(&format)
+			p.SetResourceOutput(&buf)
+
+			svc := &mock.KeyspacesService{
+				UpdateSettingsFn: func(ctx context.Context, req *ps.UpdateKeyspaceSettingsRequest) (*ps.Keyspace, error) {
+					body, err := json.Marshal(req)
+					c.Assert(err, qt.IsNil)
+					c.Assert(string(body), qt.Equals, tt.wantBody)
+
+					return &ps.Keyspace{
+						ID:            "ks1",
+						Name:          "sharded",
+						Storage:       &ps.KeyspaceStorage{KeyspaceStorageIO: io},
+						RdonlyStorage: &io,
+					}, nil
+				},
+			}
+
+			ch := &cmdutil.Helper{
+				Printer: p,
+				Config:  &config.Config{Organization: "planetscale"},
+				Client: func() (*ps.Client, error) {
+					return &ps.Client{Keyspaces: svc}, nil
+				},
+			}
+
+			cmd := UpdateSettingsCmd(ch)
+			cmd.SetArgs([]string{"planetscale", "main", "sharded", tt.arg})
+			err := cmd.Execute()
+			c.Assert(err, qt.IsNil)
+			c.Assert(svc.UpdateSettingsFnInvoked, qt.IsTrue)
+		})
+	}
+}
+
+func TestKeyspace_UpdateSettingsCmd_StorageIONotApplied(t *testing.T) {
+	iops := int64(3000)
+	throughput := int64(125)
+	configurable := true
+	io := ps.KeyspaceStorageIO{IOConfigurable: &configurable, StorageIOPS: &iops, StorageThroughputMiBs: &throughput}
+
+	tests := []struct {
+		name    string
+		args    []string
+		storage *ps.KeyspaceStorage
+		wantErr string
+	}{
+		{
+			// The API leaves the values out when configurable disk I/O is
+			// not enabled for the organization.
+			name:    "iops left out of the response",
+			args:    []string{"--storage-iops=6000"},
+			storage: &ps.KeyspaceStorage{DiskScalingStrategy: "grow"},
+			wantErr: "--storage-iops was not applied: configurable disk IOPS and throughput are not enabled for this keyspace. Any other requested settings were applied",
+		},
+		{
+			name:    "throughput left out of the response",
+			args:    []string{"--storage-throughput=500"},
+			storage: &ps.KeyspaceStorage{DiskScalingStrategy: "grow"},
+			wantErr: "--storage-throughput was not applied: configurable disk IOPS and throughput are not enabled for this keyspace. Any other requested settings were applied",
+		},
+		{
+			name:    "no storage in the response",
+			args:    []string{"--storage-iops=6000"},
+			wantErr: "--storage-iops was not applied: .*",
+		},
+		{
+			name:    "iops differs from the request",
+			args:    []string{"--storage-iops=6000"},
+			storage: &ps.KeyspaceStorage{KeyspaceStorageIO: io},
+			wantErr: "--storage-iops was not applied: the keyspace reports 3000 instead of 6000. Any other requested settings were applied",
+		},
+		{
+			name:    "throughput differs from the request",
+			args:    []string{"--storage-throughput=500"},
+			storage: &ps.KeyspaceStorage{KeyspaceStorageIO: io},
+			wantErr: "--storage-throughput was not applied: the keyspace reports 125 instead of 500. Any other requested settings were applied",
+		},
+		{
+			name:    "reset left out of the response",
+			args:    []string{"--reset-storage-iops"},
+			storage: &ps.KeyspaceStorage{DiskScalingStrategy: "grow"},
+			wantErr: "--reset-storage-iops was not applied: configurable disk IOPS and throughput are not enabled for this keyspace. Any other requested settings were applied",
+		},
+		{
+			// The rdonly values are checked against rdonly_storage, not the
+			// keyspace's own storage.
+			name:    "rdonly storage left out of the response",
+			args:    []string{"--rdonly-storage-iops=3000"},
+			storage: &ps.KeyspaceStorage{KeyspaceStorageIO: io},
+			wantErr: "--rdonly-storage-iops was not applied: .*",
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			c := qt.New(t)
+
+			var buf bytes.Buffer
+			format := printer.JSON
+			p := printer.NewPrinter(&format)
+			p.SetResourceOutput(&buf)
+
+			svc := &mock.KeyspacesService{
+				UpdateSettingsFn: func(ctx context.Context, req *ps.UpdateKeyspaceSettingsRequest) (*ps.Keyspace, error) {
+					return &ps.Keyspace{ID: "ks1", Name: "sharded", Storage: tt.storage}, nil
+				},
+			}
+
+			ch := &cmdutil.Helper{
+				Printer: p,
+				Config:  &config.Config{Organization: "planetscale"},
+				Client: func() (*ps.Client, error) {
+					return &ps.Client{Keyspaces: svc}, nil
+				},
+			}
+
+			cmd := UpdateSettingsCmd(ch)
+			cmd.SetArgs(append([]string{"planetscale", "main", "sharded"}, tt.args...))
+			err := cmd.Execute()
+			c.Assert(err, qt.ErrorMatches, tt.wantErr)
+			c.Assert(svc.UpdateSettingsFnInvoked, qt.IsTrue)
+			c.Assert(buf.String(), qt.Equals, "")
+		})
+	}
+}
+
 func TestKeyspace_UpdateSettingsCmd_MaxStorageAcceptsHumanReadableSize(t *testing.T) {
 	c := qt.New(t)
 
@@ -1727,4 +1991,233 @@ func TestKeyspace_UpdateSettingsCmd_ErrorNotFound(t *testing.T) {
 	c.Assert(err, qt.Not(qt.IsNil)) // Just check that there is an error
 	c.Assert(svc.GetFnInvoked, qt.IsTrue)
 	c.Assert(svc.UpdateSettingsFnInvoked, qt.IsFalse)
+}
+
+func TestKeyspace_UpdateSettingsCmd_ResetStorageIO(t *testing.T) {
+	iops := int64(3000)
+	throughput := int64(125)
+	configurable := true
+	notConfigurable := false
+	defaults := ps.KeyspaceStorageIO{IOConfigurable: &configurable, StorageIOPS: &iops, StorageThroughputMiBs: &throughput}
+
+	tests := []struct {
+		name     string
+		args     []string
+		io       ps.KeyspaceStorageIO
+		wantBody string
+	}{
+		{
+			name:     "reset iops",
+			args:     []string{"--reset-storage-iops"},
+			io:       defaults,
+			wantBody: `{"storage":{"storage_iops":null}}`,
+		},
+		{
+			name:     "reset throughput",
+			args:     []string{"--reset-storage-throughput"},
+			io:       defaults,
+			wantBody: `{"storage":{"storage_throughput_mibs":null}}`,
+		},
+		{
+			name:     "reset both",
+			args:     []string{"--reset-storage-iops", "--reset-storage-throughput"},
+			io:       defaults,
+			wantBody: `{"storage":{"storage_iops":null,"storage_throughput_mibs":null}}`,
+		},
+		{
+			name:     "reset iops and set throughput",
+			args:     []string{"--reset-storage-iops", "--storage-throughput=125"},
+			io:       defaults,
+			wantBody: `{"storage":{"storage_iops":null,"storage_throughput_mibs":125}}`,
+		},
+		{
+			// io2 disks have no throughput setting, so the API accepts the
+			// reset and keeps returning null.
+			name:     "reset throughput without a default",
+			args:     []string{"--reset-storage-throughput"},
+			io:       ps.KeyspaceStorageIO{IOConfigurable: &notConfigurable, StorageIOPS: &iops},
+			wantBody: `{"storage":{"storage_throughput_mibs":null}}`,
+		},
+		{
+			name:     "reset rdonly iops and throughput",
+			args:     []string{"--reset-rdonly-storage-iops", "--reset-rdonly-storage-throughput"},
+			io:       defaults,
+			wantBody: `{"rdonly_storage":{"storage_iops":null,"storage_throughput_mibs":null}}`,
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			c := qt.New(t)
+
+			var buf bytes.Buffer
+			format := printer.JSON
+			p := printer.NewPrinter(&format)
+			p.SetResourceOutput(&buf)
+
+			updatedKs := &ps.Keyspace{
+				ID:            "ks1",
+				Name:          "sharded",
+				Storage:       &ps.KeyspaceStorage{KeyspaceStorageIO: tt.io},
+				RdonlyStorage: &tt.io,
+			}
+
+			svc := &mock.KeyspacesService{
+				UpdateSettingsFn: func(ctx context.Context, req *ps.UpdateKeyspaceSettingsRequest) (*ps.Keyspace, error) {
+					body, err := json.Marshal(req)
+					c.Assert(err, qt.IsNil)
+					c.Assert(string(body), qt.Equals, tt.wantBody)
+					return updatedKs, nil
+				},
+			}
+
+			ch := &cmdutil.Helper{
+				Printer: p,
+				Config:  &config.Config{Organization: "planetscale"},
+				Client: func() (*ps.Client, error) {
+					return &ps.Client{Keyspaces: svc}, nil
+				},
+			}
+
+			cmd := UpdateSettingsCmd(ch)
+			cmd.SetArgs(append([]string{"planetscale", "main", "sharded"}, tt.args...))
+			err := cmd.Execute()
+			c.Assert(err, qt.IsNil)
+			c.Assert(svc.UpdateSettingsFnInvoked, qt.IsTrue)
+			c.Assert(buf.String(), qt.JSONEquals, updatedKs)
+		})
+	}
+}
+
+func TestKeyspace_UpdateSettingsCmd_SetAndResetStorageIO(t *testing.T) {
+	tests := []struct {
+		name    string
+		args    []string
+		wantErr string
+	}{
+		{
+			name:    "iops",
+			args:    []string{"--storage-iops=6000", "--reset-storage-iops"},
+			wantErr: ".*\\[reset-storage-iops storage-iops\\] were all set",
+		},
+		{
+			name:    "throughput",
+			args:    []string{"--storage-throughput=500", "--reset-storage-throughput"},
+			wantErr: ".*\\[reset-storage-throughput storage-throughput\\] were all set",
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			c := qt.New(t)
+
+			format := printer.JSON
+			p := printer.NewPrinter(&format)
+
+			svc := &mock.KeyspacesService{}
+			ch := &cmdutil.Helper{
+				Printer: p,
+				Config:  &config.Config{Organization: "planetscale"},
+				Client: func() (*ps.Client, error) {
+					return &ps.Client{Keyspaces: svc}, nil
+				},
+			}
+
+			cmd := UpdateSettingsCmd(ch)
+			cmd.SetArgs(append([]string{"planetscale", "main", "sharded"}, tt.args...))
+			err := cmd.Execute()
+			c.Assert(err, qt.ErrorMatches, tt.wantErr)
+			c.Assert(svc.UpdateSettingsFnInvoked, qt.IsFalse)
+		})
+	}
+}
+
+func TestKeyspace_StorageIOFlagsHidden(t *testing.T) {
+	c := qt.New(t)
+
+	ch := &cmdutil.Helper{}
+	for _, cmd := range []*cobra.Command{UpdateSettingsCmd(ch), ReadOnlyRegionsUpdateCmd(ch)} {
+		c.Assert(cmd.Flags().FlagUsages(), qt.Not(qt.Matches), `(?s).*--[a-z-]*(iops|throughput).*`)
+	}
+}
+
+func TestKeyspace_UpdateSettingsCmd_InteractiveRejectsStorageIOFlags(t *testing.T) {
+	c := qt.New(t)
+
+	format := printer.JSON
+	p := printer.NewPrinter(&format)
+
+	svc := &mock.KeyspacesService{}
+	ch := &cmdutil.Helper{
+		Printer: p,
+		Config:  &config.Config{Organization: "planetscale"},
+		Client: func() (*ps.Client, error) {
+			return &ps.Client{Keyspaces: svc}, nil
+		},
+	}
+
+	for _, arg := range []string{"--storage-iops=6000", "--storage-throughput=500", "--reset-storage-iops", "--reset-storage-throughput"} {
+		c.Run(arg, func(c *qt.C) {
+			name := strings.TrimPrefix(strings.SplitN(arg, "=", 2)[0], "--")
+
+			cmd := UpdateSettingsCmd(ch)
+			cmd.SetArgs([]string{"planetscale", "main", "sharded", "--interactive", arg})
+			err := cmd.Execute()
+			c.Assert(err, qt.ErrorMatches, `.*\[interactive `+name+`\] were all set.*|.*\[`+name+` interactive\] were all set.*`)
+			c.Assert(svc.GetFnInvoked, qt.IsFalse)
+			c.Assert(svc.UpdateSettingsFnInvoked, qt.IsFalse)
+		})
+	}
+}
+
+// Flags that existed before IOPS and throughput were accepted, and ignored,
+// with --interactive, so they still are, with a warning.
+func TestKeyspace_UpdateSettingsCmd_InteractiveWarnsOnOtherFlags(t *testing.T) {
+	c := qt.New(t)
+
+	format := printer.Human
+	p := printer.NewPrinter(&format)
+
+	// Failing to create the client stops the interactive form before it
+	// needs a terminal. The warning is printed before that.
+	errNoClient := errors.New("no client in test")
+	ch := &cmdutil.Helper{
+		Printer: p,
+		Config:  &config.Config{Organization: "planetscale"},
+		Client: func() (*ps.Client, error) {
+			return nil, errNoClient
+		},
+	}
+
+	var stderr bytes.Buffer
+	cmd := UpdateSettingsCmd(ch)
+	cmd.SetErr(&stderr)
+	cmd.SetArgs([]string{"planetscale", "main", "sharded", "-i", "--max-rollout=2", "--disk-scaling-strategy=grow"})
+	err := cmd.Execute()
+	c.Assert(err, qt.Equals, errNoClient)
+	c.Assert(stderr.String(), qt.Contains, "Warning: ignoring --disk-scaling-strategy, --max-rollout because --interactive is set. Run without --interactive to apply these flags.\n")
+}
+
+func TestKeyspace_UpdateSettingsCmd_InteractiveWithoutOtherFlagsDoesNotWarn(t *testing.T) {
+	c := qt.New(t)
+
+	format := printer.Human
+	p := printer.NewPrinter(&format)
+
+	errNoClient := errors.New("no client in test")
+	ch := &cmdutil.Helper{
+		Printer: p,
+		Config:  &config.Config{Organization: "planetscale"},
+		Client: func() (*ps.Client, error) {
+			return nil, errNoClient
+		},
+	}
+
+	var stderr bytes.Buffer
+	cmd := UpdateSettingsCmd(ch)
+	cmd.SetErr(&stderr)
+	cmd.SetArgs([]string{"planetscale", "main", "sharded", "--interactive"})
+	err := cmd.Execute()
+	c.Assert(err, qt.Equals, errNoClient)
+	c.Assert(stderr.String(), qt.Not(qt.Contains), "Warning")
 }

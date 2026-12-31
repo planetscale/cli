@@ -15,6 +15,7 @@ import (
 	ps "github.com/planetscale/cli/internal/planetscale"
 	"github.com/planetscale/cli/internal/printer"
 	"github.com/spf13/cobra"
+	"github.com/spf13/pflag"
 )
 
 // diskScalingStrategies are the disk scaling strategies accepted by the
@@ -33,11 +34,15 @@ func UpdateSettingsCmd(ch *cmdutil.Helper) *cobra.Command {
 		diskScalingStrategy              string
 		maxStorage                       string
 		storage                          string
+		storageIO                        storageIOFlags
+		rdonlyStorageIO                  storageIOFlags
 		interactive                      bool
 	}
 
 	flags.replicationDurabilityConstraints = &ps.ReplicationDurabilityConstraints{}
 	flags.vreplicationFlags = &ps.VReplicationFlags{}
+	flags.storageIO.name = "storage"
+	flags.rdonlyStorageIO.name = "rdonly-storage"
 
 	cmd := &cobra.Command{
 		Use:   "update-settings <database> <branch> <keyspace>",
@@ -53,6 +58,19 @@ func UpdateSettingsCmd(ch *cmdutil.Helper) *cobra.Command {
 			updateReq.Keyspace = keyspace
 
 			if flags.interactive {
+				// The interactive form returns before the other flags are
+				// read. Older scripts may pass them along with --interactive,
+				// so they are ignored with a warning instead of an error.
+				var ignored []string
+				cmd.LocalNonPersistentFlags().VisitAll(func(f *pflag.Flag) {
+					if f.Changed && f.Name != "interactive" {
+						ignored = append(ignored, "--"+f.Name)
+					}
+				})
+				if len(ignored) > 0 {
+					fmt.Fprintf(cmd.ErrOrStderr(), "Warning: ignoring %s because --interactive is set. Run without --interactive to apply these flags.\n", strings.Join(ignored, ", "))
+				}
+
 				return updateInteractive(ctx, ch, updateReq)
 			}
 
@@ -70,9 +88,10 @@ func UpdateSettingsCmd(ch *cmdutil.Helper) *cobra.Command {
 			strategyChanged := cmd.Flags().Changed("disk-scaling-strategy")
 			maxStorageChanged := cmd.Flags().Changed("max-storage")
 			storageChanged := cmd.Flags().Changed("storage")
-			diskStorageChanged := strategyChanged || maxStorageChanged || storageChanged
+			diskStorageChanged := strategyChanged || maxStorageChanged || storageChanged || flags.storageIO.changed(cmd)
+			rdonlyStorageChanged := flags.rdonlyStorageIO.changed(cmd)
 
-			if !rdcChanged && !vrfChanged && !throttlerChanged && !maxRolloutChanged && !diskStorageChanged {
+			if !rdcChanged && !vrfChanged && !throttlerChanged && !maxRolloutChanged && !diskStorageChanged && !rdonlyStorageChanged {
 				ch.Printer.Println("No changes were requested. No update performed.")
 				return nil
 			}
@@ -102,6 +121,13 @@ func UpdateSettingsCmd(ch *cmdutil.Helper) *cobra.Command {
 				if maxStorageBytes <= 0 {
 					return errors.New("--max-storage must be greater than 0")
 				}
+			}
+
+			if err := flags.storageIO.validate(cmd); err != nil {
+				return err
+			}
+			if err := flags.rdonlyStorageIO.validate(cmd); err != nil {
+				return err
 			}
 
 			var storageBytes int64
@@ -193,6 +219,13 @@ func UpdateSettingsCmd(ch *cmdutil.Helper) *cobra.Command {
 				if storageChanged {
 					updateReq.Storage.StorageBytes = &storageBytes
 				}
+
+				flags.storageIO.apply(cmd, updateReq.Storage)
+			}
+
+			if rdonlyStorageChanged {
+				updateReq.RdonlyStorage = &ps.KeyspaceStorageUpdate{}
+				flags.rdonlyStorageIO.apply(cmd, updateReq.RdonlyStorage)
 			}
 
 			k, err := updateKeyspaceSettings(ctx, client, updateReq)
@@ -201,6 +234,17 @@ func UpdateSettingsCmd(ch *cmdutil.Helper) *cobra.Command {
 			}
 
 			end()
+
+			var storageIO *ps.KeyspaceStorageIO
+			if k.Storage != nil {
+				storageIO = &k.Storage.KeyspaceStorageIO
+			}
+			if err := flags.storageIO.checkApplied(cmd, storageIO); err != nil {
+				return err
+			}
+			if err := flags.rdonlyStorageIO.checkApplied(cmd, k.RdonlyStorage); err != nil {
+				return err
+			}
 
 			return ch.Printer.PrintResource(toKeyspaceSettings(k))
 		},
@@ -217,6 +261,15 @@ func UpdateSettingsCmd(ch *cmdutil.Helper) *cobra.Command {
 	cmd.Flags().StringVar(&flags.maxStorage, "max-storage", "", "The maximum size that dedicated disks may autoscale to, in bytes or with a unit such as 200GiB or 1TiB. Must be at least 12 GiB and no smaller than the current disk size. Cannot be raised above the organization default (4 TiB, or 16 TiB for managed tenancy). Read-only while PlanetScale staff have raised it above that default.")
 	cmd.Flags().StringVar(&flags.storage, "storage", "", "The disk size to recreate disks at, in bytes or with a unit such as 200GiB or 1TiB. Must be a multiple of 1 GiB. Only accepted when the disk scaling strategy is shrink, either passed with --disk-scaling-strategy or already set on the keyspace.")
 	cmd.Flags().BoolVarP(&flags.interactive, "interactive", "i", false, "Run the command in interactive mode")
+	flags.storageIO.register(cmd, "keyspace disk", "storage")
+	flags.rdonlyStorageIO.register(cmd, "rdonly replica disk", "rdonly_storage")
+
+	// The interactive form does not cover IOPS and throughput. These flags
+	// are new, so unlike the older flags they are rejected with
+	// --interactive instead of ignored.
+	for _, flag := range append(flags.storageIO.flagNames(), flags.rdonlyStorageIO.flagNames()...) {
+		cmd.MarkFlagsMutuallyExclusive("interactive", flag)
+	}
 
 	_ = cmd.RegisterFlagCompletionFunc("disk-scaling-strategy", cobra.FixedCompletions(diskScalingStrategies, cobra.ShellCompDirectiveNoFileComp))
 

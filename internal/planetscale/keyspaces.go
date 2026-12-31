@@ -2,6 +2,8 @@ package planetscale
 
 import (
 	"context"
+	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
 	"net/url"
@@ -29,7 +31,9 @@ type Keyspace struct {
 	MaxRollout                       *int                              `json:"max_rollout"`
 	Throttler                        *KeyspaceThrottler                `json:"throttler"`
 	Storage                          *KeyspaceStorage                  `json:"storage"`
-	ReadOnlyRegions                  []*ReadOnlyRegionKeyspace         `json:"read_only_regions"`
+	// RdonlyStorage is nil when the keyspace has no rdonly replicas.
+	RdonlyStorage   *KeyspaceStorageIO        `json:"rdonly_storage,omitempty"`
+	ReadOnlyRegions []*ReadOnlyRegionKeyspace `json:"read_only_regions"`
 }
 
 // KeyspaceStorage describes the disk storage configuration for a keyspace's
@@ -46,6 +50,28 @@ type KeyspaceStorage struct {
 	// DiskScalingStrategy is the disk scaling strategy: "grow", "disable" or
 	// "shrink".
 	DiskScalingStrategy string `json:"disk_scaling_strategy"`
+	KeyspaceStorageIO
+}
+
+// KeyspaceStorageIO describes the IOPS and throughput of a group of disks. It
+// is only returned when configurable disk I/O is enabled for the organization.
+type KeyspaceStorageIO struct {
+	// IOConfigurable is true when IOPS and throughput can be configured for
+	// the disks.
+	IOConfigurable *bool `json:"io_configurable,omitempty"`
+	// IOUnavailableReason says why IOPS and throughput cannot be configured.
+	// Null when IOConfigurable.
+	IOUnavailableReason *string `json:"io_unavailable_reason,omitempty"`
+	// StorageIOPS is the provisioned IOPS for each disk: the override, else
+	// the storage class default. Null when the storage has no IOPS setting.
+	StorageIOPS *int64 `json:"storage_iops,omitempty"`
+	// StorageThroughputMiBs is the provisioned throughput in MiB/s for each
+	// disk, following the same rules as StorageIOPS.
+	StorageThroughputMiBs *int64 `json:"storage_throughput_mibs,omitempty"`
+	// MaxStorageIOPS is the highest IOPS that can be configured now. Null
+	// unless IOConfigurable. The minimums are fixed: 3000 IOPS and 125 MiB/s,
+	// and throughput is at most 0.25 MiB/s per provisioned IOPS, up to 2000.
+	MaxStorageIOPS *int64 `json:"max_storage_iops,omitempty"`
 }
 
 type ReadOnlyRegionKeyspace struct {
@@ -53,6 +79,14 @@ type ReadOnlyRegionKeyspace struct {
 	ClusterName        string `json:"cluster_name"`
 	ClusterDisplayName string `json:"cluster_display_name"`
 	Replicas           int    `json:"replicas"`
+	// Storage describes the keyspace's disks in this region. It is only
+	// returned when configurable disk I/O is enabled for the organization.
+	Storage *ReadOnlyRegionStorage `json:"storage,omitempty"`
+}
+
+type ReadOnlyRegionStorage struct {
+	StorageBytes int64 `json:"storage_bytes"`
+	KeyspaceStorageIO
 }
 
 type ReadOnlyRegionKeyspaceConfig struct {
@@ -168,6 +202,17 @@ type GetKeyspaceVSchemaRequest struct {
 	Keyspace     string `json:"-"`
 }
 
+// UpdateReadOnlyRegionStorageRequest changes the disks of a keyspace in one
+// read-only region. The API only accepts IOPS and throughput for them.
+type UpdateReadOnlyRegionStorageRequest struct {
+	Organization string                 `json:"-"`
+	Database     string                 `json:"-"`
+	Branch       string                 `json:"-"`
+	Keyspace     string                 `json:"-"`
+	Region       string                 `json:"-"`
+	Storage      *KeyspaceStorageUpdate `json:"storage"`
+}
+
 type UpdateKeyspaceVSchemaRequest struct {
 	Organization string `json:"-"`
 	Database     string `json:"-"`
@@ -259,6 +304,9 @@ type UpdateKeyspaceSettingsRequest struct {
 	Throttler                        *KeyspaceThrottler                `json:"throttler,omitempty"`
 	MaxRollout                       *int                              `json:"max_rollout,omitempty"`
 	Storage                          *KeyspaceStorageUpdate            `json:"storage,omitempty"`
+	// RdonlyStorage changes the disks of the rdonly replicas. The API only
+	// accepts IOPS and throughput for them.
+	RdonlyStorage *KeyspaceStorageUpdate `json:"rdonly_storage,omitempty"`
 }
 
 type ReplicationDurabilityConstraints struct {
@@ -279,9 +327,47 @@ type KeyspaceThrottler struct {
 // KeyspaceStorageUpdate changes a keyspace's disk storage settings. Only the
 // fields that are set are sent to the API.
 type KeyspaceStorageUpdate struct {
-	DiskScalingStrategy *string `json:"disk_scaling_strategy,omitempty"`
-	MaxStorageBytes     *int64  `json:"max_storage_bytes,omitempty"`
-	StorageBytes        *int64  `json:"storage_bytes,omitempty"`
+	DiskScalingStrategy   *string `json:"disk_scaling_strategy,omitempty"`
+	MaxStorageBytes       *int64  `json:"max_storage_bytes,omitempty"`
+	StorageBytes          *int64  `json:"storage_bytes,omitempty"`
+	StorageIOPS           *int64  `json:"storage_iops,omitempty"`
+	StorageThroughputMiBs *int64  `json:"storage_throughput_mibs,omitempty"`
+
+	// ResetStorageIOPS and ResetStorageThroughputMiBs send null for the
+	// value, which clears the override so the storage class default applies.
+	// They cannot be combined with StorageIOPS or StorageThroughputMiBs.
+	ResetStorageIOPS           bool `json:"-"`
+	ResetStorageThroughputMiBs bool `json:"-"`
+}
+
+func (u KeyspaceStorageUpdate) MarshalJSON() ([]byte, error) {
+	if u.ResetStorageIOPS && u.StorageIOPS != nil {
+		return nil, errors.New("cannot both set and reset storage_iops")
+	}
+	if u.ResetStorageThroughputMiBs && u.StorageThroughputMiBs != nil {
+		return nil, errors.New("cannot both set and reset storage_throughput_mibs")
+	}
+
+	// The alias drops this method, so the fields are encoded with their
+	// struct tags.
+	type alias KeyspaceStorageUpdate
+	b, err := json.Marshal(alias(u))
+	if err != nil || (!u.ResetStorageIOPS && !u.ResetStorageThroughputMiBs) {
+		return b, err
+	}
+
+	fields := map[string]json.RawMessage{}
+	if err := json.Unmarshal(b, &fields); err != nil {
+		return nil, err
+	}
+	if u.ResetStorageIOPS {
+		fields["storage_iops"] = json.RawMessage("null")
+	}
+	if u.ResetStorageThroughputMiBs {
+		fields["storage_throughput_mibs"] = json.RawMessage("null")
+	}
+
+	return json.Marshal(fields)
 }
 
 // KeyspacesService is an interface for interacting with the keyspace endpoints of the PlanetScale API
@@ -293,6 +379,7 @@ type KeyspacesService interface {
 	Get(context.Context, *GetKeyspaceRequest) (*Keyspace, error)
 	Delete(context.Context, *DeleteKeyspaceRequest) (*KeyspaceDeletionRequest, error)
 	UpdateReadOnlyRegions(context.Context, *UpdateReadOnlyRegionsRequest) ([]*ReadOnlyRegionKeyspace, error)
+	UpdateReadOnlyRegionStorage(context.Context, *UpdateReadOnlyRegionStorageRequest) (*ReadOnlyRegionKeyspace, error)
 	VSchema(context.Context, *GetKeyspaceVSchemaRequest) (*VSchema, error)
 	UpdateVSchema(context.Context, *UpdateKeyspaceVSchemaRequest) (*VSchema, error)
 	Resize(context.Context, *ResizeKeyspaceRequest) (*KeyspaceResizeRequest, error)
@@ -372,6 +459,23 @@ func (s *keyspacesService) UpdateReadOnlyRegions(ctx context.Context, updateReq 
 	}
 
 	return regions, nil
+}
+
+// UpdateReadOnlyRegionStorage changes the IOPS and throughput of a keyspace's
+// disks in one read-only region.
+func (s *keyspacesService) UpdateReadOnlyRegionStorage(ctx context.Context, updateReq *UpdateReadOnlyRegionStorageRequest) (*ReadOnlyRegionKeyspace, error) {
+	pathStr := path.Join(keyspaceAPIPath(updateReq.Organization, updateReq.Database, updateReq.Branch, updateReq.Keyspace), "read-only-regions", updateReq.Region)
+	req, err := s.client.newRequest(http.MethodPatch, pathStr, updateReq)
+	if err != nil {
+		return nil, fmt.Errorf("error creating http request: %w", err)
+	}
+
+	region := &ReadOnlyRegionKeyspace{}
+	if err := s.client.do(ctx, req, region); err != nil {
+		return nil, err
+	}
+
+	return region, nil
 }
 
 // Create creates a keyspace for a branch

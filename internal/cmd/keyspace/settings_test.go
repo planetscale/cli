@@ -80,6 +80,36 @@ func TestKeyspace_SettingsCmd(t *testing.T) {
 	c.Assert(buf.String(), qt.Not(qt.Equals), "")
 }
 
+func TestKeyspace_SettingsCmd_ReadOnlyRegionStorageIO(t *testing.T) {
+	c := qt.New(t)
+
+	iops, throughput := int64(6000), int64(500)
+	region := &ps.ReadOnlyRegionKeyspace{Region: "us-west"}
+	svc := &mock.KeyspacesService{
+		GetFn: func(_ context.Context, req *ps.GetKeyspaceRequest) (*ps.Keyspace, error) {
+			c.Assert(req.Full, qt.IsTrue)
+			return &ps.Keyspace{ReadOnlyRegions: []*ps.ReadOnlyRegionKeyspace{region}}, nil
+		},
+	}
+	run := func(format printer.Format) string {
+		var out bytes.Buffer
+		cmd := SettingsCmd(readOnlyRegionsTestHelper(format, svc, &out))
+		cmd.SetArgs([]string{"analytics", "main", "events"})
+		c.Assert(cmd.Execute(), qt.IsNil)
+		return out.String()
+	}
+
+	// Without configurable disk I/O the regions have no storage to show.
+	c.Assert(run(printer.Human), qt.Not(qt.Contains), "us-west")
+
+	region.Storage = &ps.ReadOnlyRegionStorage{
+		KeyspaceStorageIO: ps.KeyspaceStorageIO{StorageIOPS: &iops, StorageThroughputMiBs: &throughput},
+	}
+	c.Assert(run(printer.Human), qt.Matches, `(?s).*us-west +0 +6000 +500 MiB/s.*`)
+	// A second table would break CSV readers.
+	c.Assert(run(printer.CSV), qt.Not(qt.Contains), "us-west")
+}
+
 func TestKeyspace_SettingsCmd_NilSettings(t *testing.T) {
 	c := qt.New(t)
 
@@ -265,4 +295,55 @@ func TestBuildKeyspaceSettings(t *testing.T) {
 
 	staffSettings := toKeyspaceSettings(staffKs)
 	c.Assert(staffSettings.Storage.MaxStorageBytes, qt.Equals, "8.0 TiB (set by PlanetScale staff)")
+
+	// Configurable IOPS and throughput are shown as they are.
+	configurable := true
+	iops := int64(6000)
+	throughput := int64(500)
+	rdonlyIOPS := int64(8000)
+	rdonlyThroughput := int64(750)
+	ioKs := &ps.Keyspace{
+		ID:   "ks1",
+		Name: "test",
+		Storage: &ps.KeyspaceStorage{KeyspaceStorageIO: ps.KeyspaceStorageIO{
+			IOConfigurable:        &configurable,
+			StorageIOPS:           &iops,
+			StorageThroughputMiBs: &throughput,
+		}},
+		RdonlyStorage: &ps.KeyspaceStorageIO{
+			IOConfigurable:        &configurable,
+			StorageIOPS:           &rdonlyIOPS,
+			StorageThroughputMiBs: &rdonlyThroughput,
+		},
+	}
+
+	ioSettings := toKeyspaceSettings(ioKs)
+	c.Assert(ioSettings.Storage.IOPS, qt.Equals, "6000")
+	c.Assert(ioSettings.Storage.Throughput, qt.Equals, "500 MiB/s")
+	c.Assert(ioSettings.RdonlyStorage.IOPS, qt.Equals, "8000")
+	c.Assert(ioSettings.RdonlyStorage.Throughput, qt.Equals, "750 MiB/s")
+
+	// Values that cannot be changed are marked, and null values stay empty. io2
+	// disks have IOPS but no throughput setting.
+	notConfigurable := false
+	fixedKs := &ps.Keyspace{
+		ID:   "ks1",
+		Name: "test",
+		Storage: &ps.KeyspaceStorage{KeyspaceStorageIO: ps.KeyspaceStorageIO{
+			IOConfigurable: &notConfigurable,
+			StorageIOPS:    &iops,
+		}},
+	}
+
+	fixedSettings := toKeyspaceSettings(fixedKs)
+	c.Assert(fixedSettings.Storage.IOPS, qt.Equals, "6000 (not configurable)")
+	c.Assert(fixedSettings.Storage.Throughput, qt.Equals, "")
+	c.Assert(fixedSettings.RdonlyStorage, qt.Equals, RdonlyStorage{})
+
+	// Without configurable disk I/O the API leaves the fields out, and the
+	// columns stay empty.
+	c.Assert(settings.Storage.IOPS, qt.Equals, "")
+	c.Assert(settings.Storage.Throughput, qt.Equals, "")
+	c.Assert(nilSettings.Storage.IOPS, qt.Equals, "")
+	c.Assert(nilSettings.Storage.Throughput, qt.Equals, "")
 }

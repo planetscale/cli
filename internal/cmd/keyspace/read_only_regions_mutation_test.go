@@ -119,6 +119,39 @@ func TestKeyspace_ReadOnlyRegionsUpdateCmd(t *testing.T) {
 	c.Assert(out.String(), qt.JSONEquals, result)
 }
 
+func TestKeyspace_ReadOnlyRegionsUpdateCmdStorageIO(t *testing.T) {
+	c := qt.New(t)
+	var out bytes.Buffer
+	iops, throughput := int64(6000), int64(125)
+	updated := &ps.ReadOnlyRegionKeyspace{
+		Region: "us-west",
+		Storage: &ps.ReadOnlyRegionStorage{
+			KeyspaceStorageIO: ps.KeyspaceStorageIO{StorageIOPS: &iops, StorageThroughputMiBs: &throughput},
+		},
+	}
+	// Only the region's own endpoint is called, not the one that replaces
+	// every region.
+	svc := &mock.KeyspacesService{
+		UpdateReadOnlyRegionStorageFn: func(_ context.Context, req *ps.UpdateReadOnlyRegionStorageRequest) (*ps.ReadOnlyRegionKeyspace, error) {
+			c.Assert(req, qt.DeepEquals, &ps.UpdateReadOnlyRegionStorageRequest{
+				Organization: "planetscale",
+				Database:     "analytics",
+				Branch:       "main",
+				Keyspace:     "events",
+				Region:       "us-west",
+				Storage:      &ps.KeyspaceStorageUpdate{StorageIOPS: &iops, ResetStorageThroughputMiBs: true},
+			})
+			return updated, nil
+		},
+	}
+
+	cmd := ReadOnlyRegionsCmd(readOnlyRegionsTestHelper(printer.JSON, svc, &out))
+	cmd.SetArgs([]string{"update", "analytics", "main", "events", "us-west", "--storage-iops=6000", "--reset-storage-throughput"})
+
+	c.Assert(cmd.Execute(), qt.IsNil)
+	c.Assert(out.String(), qt.JSONEquals, []*ps.ReadOnlyRegionKeyspace{updated})
+}
+
 func TestKeyspace_ReadOnlyRegionsUpdateCmdValidation(t *testing.T) {
 	tests := []struct {
 		name    string
@@ -131,6 +164,16 @@ func TestKeyspace_ReadOnlyRegionsUpdateCmdValidation(t *testing.T) {
 			args:    []string{"update", "analytics", "main", "events", "us-west"},
 			regions: nil,
 			want:    ".*at least one of --cluster-size or --replicas is required.*",
+		},
+		{
+			name: "rejects size with storage io",
+			args: []string{"update", "analytics", "main", "events", "us-west", "--replicas=2", "--storage-iops=6000"},
+			want: "--cluster-size and --replicas cannot be combined with IOPS and throughput flags.*",
+		},
+		{
+			name: "requires positive iops",
+			args: []string{"update", "analytics", "main", "events", "us-west", "--storage-iops=0"},
+			want: "--storage-iops must be greater than 0",
 		},
 		{
 			name:    "requires configured region",
