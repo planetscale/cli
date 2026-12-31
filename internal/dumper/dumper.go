@@ -91,18 +91,16 @@ type dumpContext struct {
 }
 
 func (d *Dumper) Run(ctx context.Context) error {
+	if err := writeDumpMetadata(d.cfg.Outdir, dumpMetadata{Version: dumpMetadataVersion}); err != nil {
+		return fmt.Errorf("mark dump incomplete: %w", err)
+	}
+
 	// dumpTableSchema runs against initPool, so it needs --shard's USE pin in SessionVars too.
 	initPool, err := NewPool(d.log, d.cfg.Threads, d.cfg.Address, d.cfg.User, d.cfg.Password, d.cfg.SessionVars, "")
 	if err != nil {
 		return err
 	}
 	defer initPool.Close()
-
-	// Meta data.
-	err = writeMetaData(d.cfg.Outdir)
-	if err != nil {
-		return err
-	}
 
 	// database.
 	conn := initPool.Get()
@@ -235,6 +233,13 @@ func (d *Dumper) Run(ctx context.Context) error {
 		return err
 	}
 
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	if err := finishDump(d.cfg.Outdir); err != nil {
+		return fmt.Errorf("record completed dump: %w", err)
+	}
+
 	d.log.Info(
 		"dumping all done",
 		zap.Duration("elapsed_time", elapsed),
@@ -243,11 +248,6 @@ func (d *Dumper) Run(ctx context.Context) error {
 		zap.Float64("rate_mb_seconds", (float64(d.cfg.Allbytes/1024/1024)/elapsed.Seconds())),
 	)
 	return nil
-}
-
-func writeMetaData(outdir string) error {
-	file := fmt.Sprintf("%s/metadata", outdir)
-	return writeFile(file, "")
 }
 
 func (d *Dumper) dumpTableSchema(conn *Connection, database string, table string, views map[string]bool) error {
@@ -565,16 +565,15 @@ func writeFile(file string, data string) error {
 	if err != nil {
 		return err
 	}
-	defer f.Close()
-
-	n, err := f.Write([]byte(data))
+	n, err := f.WriteString(data)
+	closeErr := f.Close()
 	if err != nil {
 		return err
 	}
 	if n != len(data) {
 		return io.ErrShortWrite
 	}
-	return nil
+	return closeErr
 }
 
 func quoteIdentifier(identifier string) string {
